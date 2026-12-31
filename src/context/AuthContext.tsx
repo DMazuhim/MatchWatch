@@ -1,7 +1,9 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  createUserWithEmailAndPassword,
   onAuthStateChanged,
-  signInWithPopup,
+  signInWithEmailAndPassword,
+  sendPasswordResetEmail,
   signOut,
   type User as FirebaseUser,
 } from 'firebase/auth';
@@ -19,7 +21,6 @@ import {
 import {
   auth,
   db,
-  googleProvider,
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
@@ -59,7 +60,9 @@ interface AuthContextValue {
   unreadNotificationsCount: number;
   syncError: string | null;
   resyncSharedWatchlist: () => Promise<void>;
-  signInWithGoogle: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  createAccountWithEmail: (email: string, password: string) => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -416,8 +419,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     wantToWatchSignature,
   ]);
 
-  const signInWithGoogle = async () => {
-    await signInWithPopup(auth, googleProvider);
+  const signInWithEmail = async (email: string, password: string) => {
+    await signInWithEmailAndPassword(auth, email, password);
+  };
+
+  const createAccountWithEmail = async (email: string, password: string) => {
+    await createUserWithEmailAndPassword(auth, email, password);
+  };
+
+  const sendPasswordReset = async (email: string) => {
+    await sendPasswordResetEmail(auth, email);
   };
 
   const logout = async () => {
@@ -443,7 +454,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         unreadNotificationsCount,
         syncError,
         resyncSharedWatchlist,
-        signInWithGoogle,
+        signInWithEmail,
+        createAccountWithEmail,
+        sendPasswordReset,
         logout,
       }}
     >

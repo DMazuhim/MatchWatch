@@ -5,7 +5,6 @@ import {
   Compass,
   Flame,
   Loader2,
-  LogIn,
   User,
   Users,
 } from 'lucide-react';
@@ -49,6 +48,49 @@ import type {
 type TabKey = 'explore' | 'feed' | 'library' | 'match' | 'profile';
 type ExploreSubTab = 'discover' | 'suggestions';
 type LibrarySubTab = 'lists' | 'watched';
+type EmailAuthMode = 'register' | 'login';
+
+function getAuthErrorCode(error: unknown): string | null {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof error.code === 'string'
+  ) {
+    return error.code;
+  }
+  return null;
+}
+
+function getAuthErrorMessage(error: unknown): string {
+  const code = getAuthErrorCode(error);
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return `Este domínio não está autorizado no Firebase. No Console do Firebase, abra Authentication > Settings > Authorized domains e adicione ${window.location.hostname}.`;
+    case 'auth/popup-blocked':
+      return 'O navegador bloqueou a janela de login. Permita pop-ups para este site e tente novamente.';
+    case 'auth/operation-not-allowed':
+      return 'O login por e-mail/senha está desativado no Firebase. Ative E-mail/senha em Authentication > Sign-in method.';
+    case 'auth/popup-closed-by-user':
+      return 'A janela de login foi fechada antes de concluir. Tente novamente.';
+    case 'auth/email-already-in-use':
+      return 'Este e-mail já possui uma conta. Use “Primeiro acesso ou esqueceu a senha?” para criar ou redefinir a senha.';
+    case 'auth/invalid-email':
+      return 'Digite um endereço de e-mail válido.';
+    case 'auth/weak-password':
+      return 'A senha é muito curta. Use pelo menos 6 caracteres.';
+    case 'auth/invalid-credential':
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+      return 'E-mail ou senha incorretos.';
+    case 'auth/too-many-requests':
+      return 'Muitas tentativas. Aguarde um pouco antes de tentar novamente.';
+    default:
+      return code
+        ? `Não foi possível autenticar (${code}). Verifique a configuração do Firebase e tente novamente.`
+        : 'Não foi possível autenticar. Verifique sua conexão e tente novamente.';
+  }
+}
 
 const MainShell: React.FC = () => {
   const {
@@ -68,7 +110,9 @@ const MainShell: React.FC = () => {
     unreadNotificationsCount,
     syncError,
     resyncSharedWatchlist,
-    signInWithGoogle,
+    signInWithEmail,
+    createAccountWithEmail,
+    sendPasswordReset,
     logout,
   } = useAuth();
 
@@ -98,6 +142,12 @@ const MainShell: React.FC = () => {
   const [ratingPromptItem, setRatingPromptItem] = useState<MediaItem | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [signInError, setSignInError] = useState<string | null>(null);
+  const [emailAuthMode, setEmailAuthMode] = useState<EmailAuthMode>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [passwordConfirmation, setPasswordConfirmation] = useState('');
+  const [resetEmailSent, setResetEmailSent] = useState(false);
 
   const handleOpenDetail = (
     item: MediaItem,
@@ -228,10 +278,48 @@ const MainShell: React.FC = () => {
     };
   }, []);
 
-  const handleSignIn = async () => {
+  const handleEmailAuth = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSignInError(null);
+    setResetEmailSent(false);
+    if (emailAuthMode === 'register' && password !== passwordConfirmation) {
+      setSignInError('As senhas não conferem.');
+      return;
+    }
+
     setAuthLoading(true);
     try {
-      await signInWithGoogle();
+      if (emailAuthMode === 'register') {
+        await createAccountWithEmail(email.trim(), password);
+      } else {
+        await signInWithEmail(email.trim(), password);
+      }
+    } catch (error) {
+      setSignInError(getAuthErrorMessage(error));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handlePasswordReset = async () => {
+    setSignInError(null);
+    setResetEmailSent(false);
+    if (!email.trim()) {
+      setSignInError('Digite seu e-mail acima para receber as instruções de criação ou redefinição de senha.');
+      return;
+    }
+
+    setAuthLoading(true);
+    try {
+      await sendPasswordReset(email.trim());
+      setResetEmailSent(true);
+    } catch (error) {
+      const code = getAuthErrorCode(error);
+      if (code === 'auth/operation-not-allowed') {
+        setSignInError('A redefinição por e-mail está desativada no Firebase Authentication.');
+      } else {
+        setSignInError(getAuthErrorMessage(error));
+      }
     } finally {
       setAuthLoading(false);
     }
@@ -342,20 +430,7 @@ const MainShell: React.FC = () => {
           <span className="font-display text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0">
             CineMatch
           </span>
-          <nav className="hidden md:flex items-center gap-6 text-sm text-zinc-400">
-            <span className="whitespace-nowrap shrink-0">Catálogo TMDB</span>
-            <span className="whitespace-nowrap shrink-0">Listas & Assistidos</span>
-            <span className="whitespace-nowrap shrink-0">Meus Streamings</span>
-            <span className="whitespace-nowrap shrink-0">Match em Grupo</span>
-          </nav>
-          <button
-            type="button"
-            onClick={handleSignIn}
-            disabled={authLoading}
-            className="min-h-[42px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white whitespace-nowrap shrink-0 transition-colors"
-          >
-            {authLoading ? 'Entrando...' : 'Entrar com Google'}
-          </button>
+          <span className="text-xs text-zinc-400">Acesso por e-mail</span>
         </header>
 
         <main className="flex-1 max-w-5xl w-full mx-auto px-6 py-12 md:py-20 flex flex-col justify-center gap-12">
@@ -370,17 +445,111 @@ const MainShell: React.FC = () => {
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={handleSignIn}
-                disabled={authLoading}
-                className="min-h-[48px] px-6 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-sm font-semibold text-white flex items-center gap-2.5 transition-colors whitespace-nowrap"
-              >
-                <LogIn className="w-4 h-4" />
-                <span>{authLoading ? 'Conectando...' : 'Entrar com Google'}</span>
-              </button>
               <PWAInstallButton variant="compact" />
             </div>
+
+            <form
+              onSubmit={handleEmailAuth}
+              className="w-full max-w-md rounded-2xl border border-zinc-800 bg-[#111319] p-5 space-y-4"
+            >
+              <div>
+                <h2 className="text-base font-semibold text-white">
+                  {emailAuthMode === 'register' ? 'Crie sua conta com e-mail' : 'Entre com seu e-mail'}
+                </h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Use qualquer endereço de e-mail. No primeiro acesso, solicite um link para criar sua senha.
+                </p>
+              </div>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-zinc-300">E-mail</span>
+                <input
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  disabled={authLoading}
+                  className="w-full rounded-xl border border-zinc-700 bg-[#0B0C10] px-3 py-2.5 text-sm text-white outline-none focus:border-rose-500 disabled:opacity-60"
+                  placeholder="voce@exemplo.com"
+                />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-zinc-300">Senha</span>
+                <input
+                  type="password"
+                  autoComplete={emailAuthMode === 'register' ? 'new-password' : 'current-password'}
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  disabled={authLoading}
+                  className="w-full rounded-xl border border-zinc-700 bg-[#0B0C10] px-3 py-2.5 text-sm text-white outline-none focus:border-rose-500 disabled:opacity-60"
+                  placeholder="Mínimo de 6 caracteres"
+                />
+              </label>
+              {emailAuthMode === 'register' && (
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-medium text-zinc-300">Confirme a senha</span>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    minLength={6}
+                    value={passwordConfirmation}
+                    onChange={(event) => setPasswordConfirmation(event.target.value)}
+                    disabled={authLoading}
+                    className="w-full rounded-xl border border-zinc-700 bg-[#0B0C10] px-3 py-2.5 text-sm text-white outline-none focus:border-rose-500 disabled:opacity-60"
+                    placeholder="Digite a senha novamente"
+                  />
+                </label>
+              )}
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full min-h-[44px] rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-rose-500 disabled:opacity-60"
+              >
+                {authLoading
+                  ? 'Aguarde...'
+                  : emailAuthMode === 'register'
+                    ? 'Criar conta'
+                    : 'Entrar com e-mail'}
+              </button>
+              {emailAuthMode === 'login' && (
+                <button
+                  type="button"
+                  disabled={authLoading}
+                  onClick={handlePasswordReset}
+                  className="w-full text-center text-xs font-semibold text-rose-400 hover:text-rose-300 disabled:opacity-60"
+                >
+                  {authLoading ? 'Enviando...' : 'Primeiro acesso ou esqueceu a senha?'}
+                </button>
+              )}
+              {resetEmailSent && (
+                <p role="status" className="text-xs leading-relaxed text-emerald-300">
+                  Se houver uma conta com esse e-mail, enviaremos instruções para criar ou redefinir a senha. Confira sua caixa de entrada e o spam.
+                  Se a conta foi criada somente com Google e não receber o e-mail, será necessário reativar o Google temporariamente para vinculá-la.
+                </p>
+              )}
+              {signInError && (
+                <p role="alert" className="text-xs leading-relaxed text-rose-300">
+                  {signInError}
+                </p>
+              )}
+              <p className="text-center text-xs text-zinc-400">
+                {emailAuthMode === 'register' ? 'Já tem uma conta?' : 'Ainda não tem uma conta?'}{' '}
+                <button
+                  type="button"
+                  disabled={authLoading}
+                  onClick={() => {
+                    setEmailAuthMode((mode) => (mode === 'register' ? 'login' : 'register'));
+                    setSignInError(null);
+                  }}
+                  className="font-semibold text-rose-400 hover:text-rose-300 disabled:opacity-60"
+                >
+                  {emailAuthMode === 'register' ? 'Entrar' : 'Criar conta'}
+                </button>
+              </p>
+            </form>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-6 border-t border-zinc-900">

@@ -1,0 +1,6 @@
+{
+  "name": "CineMatch",
+  "description": "App para organizar filmes e séries assistidos, criar listas de streamings e dar match em grupo estilo Tinder para escolher o que assistir.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,824 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private user account profile containing PII and personal streaming preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 80000
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "favoriteItems": {
+          "type": "array",
+          "description": "Up to 3 favorite movies or series displayed on the user profile."
+        },
+        "streamingIds": {
+          "type": "array",
+          "description": "TMDB watch provider IDs owned by the user (max 25)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "handle", "streamingIds", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII public profile visible to authenticated peers for friend lookup and match sessions.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 80000
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "favoriteItems": {
+          "type": "array",
+          "description": "Up to 3 favorite movies or series displayed on the user profile."
+        },
+        "streamingIds": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "handle", "streamingIds", "updatedAt"]
+    },
+    "HandleLookup": {
+      "title": "HandleLookup",
+      "description": "Maps a unique lowercase handle to a user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "handle", "createdAt"]
+    },
+    "UserList": {
+      "title": "UserList",
+      "description": "A user-created watchlist or the default Quero Assistir list.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "isDefaultWantToWatch": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "name", "isDefaultWantToWatch", "createdAt", "updatedAt"]
+    },
+    "UserMediaItem": {
+      "title": "UserMediaItem",
+      "description": "A movie or series saved to user watchlists and/or marked as watched.",
+      "type": "object",
+      "properties": {
+        "itemKey": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^(movie|tv)_[0-9]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tmdbId": {
+          "type": "integer"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["movie", "tv"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "posterPath": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "backdropPath": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "overview": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "voteAverage": {
+          "type": "number"
+        },
+        "releaseDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "runtime": {
+          "type": "integer"
+        },
+        "numberOfSeasons": {
+          "type": "integer"
+        },
+        "genreIds": {
+          "type": "array"
+        },
+        "genres": {
+          "type": "array"
+        },
+        "providerIds": {
+          "type": "array"
+        },
+        "providerNames": {
+          "type": "array"
+        },
+        "listIds": {
+          "type": "array"
+        },
+        "watched": {
+          "type": "boolean"
+        },
+        "userRating": {
+          "type": "number"
+        },
+        "watchedEpisodesCount": {
+          "type": "integer",
+          "description": "Total watched episodes count imported from TV Time or tracked for TV series (0..10000)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["itemKey", "ownerId", "tmdbId", "mediaType", "title", "voteAverage", "listIds", "watched", "createdAt", "updatedAt"]
+    },
+    "SharedWantToWatch": {
+      "title": "SharedWantToWatch",
+      "description": "Shared want-to-watch entries accessible only to explicitly authorized friend UIDs.",
+      "type": "object",
+      "properties": {
+        "itemKey": {
+          "type": "string",
+          "pattern": "^(movie|tv)_[0-9]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "allowedViewerIds": {
+          "type": "array"
+        },
+        "tmdbId": {
+          "type": "integer"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["movie", "tv"]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "posterPath": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "backdropPath": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "overview": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "voteAverage": {
+          "type": "number"
+        },
+        "releaseDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "runtime": {
+          "type": "integer"
+        },
+        "numberOfSeasons": {
+          "type": "integer"
+        },
+        "genreIds": {
+          "type": "array"
+        },
+        "genres": {
+          "type": "array"
+        },
+        "providerIds": {
+          "type": "array"
+        },
+        "providerNames": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["itemKey", "ownerId", "ownerName", "allowedViewerIds", "tmdbId", "mediaType", "title", "voteAverage", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Mutual friend connection between two users.",
+      "type": "object",
+      "properties": {
+        "requesterId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantIds": {
+          "type": "array"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["requesterId", "recipientId", "participantIds", "status", "createdAt", "updatedAt"]
+    },
+    "MatchSession": {
+      "title": "MatchSession",
+      "description": "Group Tinder-style swipe session among selected participants.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 10,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "creatorId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantIds": {
+          "type": "array"
+        },
+        "matchRule": {
+          "type": "string",
+          "enum": ["all", "majority"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "matched", "closed"]
+        },
+        "matchedItemKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "matchedTitle": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "mediaTypeFilter": {
+          "type": "string",
+          "enum": ["all", "movie", "tv"]
+        },
+        "minRating": {
+          "type": "number"
+        },
+        "maxRuntime": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "code", "creatorId", "participantIds", "matchRule", "status", "mediaTypeFilter", "minRating", "maxRuntime", "createdAt", "updatedAt"]
+    },
+    "SessionCode": {
+      "title": "SessionCode",
+      "description": "Maps a short invite code to a matchSession document ID.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creatorId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "sessionId", "creatorId", "createdAt"]
+    },
+    "MatchParticipant": {
+      "title": "MatchParticipant",
+      "description": "Participant metadata inside a match session.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "streamingIds": {
+          "type": "array"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "streamingIds", "joinedAt"]
+    },
+    "MatchCandidate": {
+      "title": "MatchCandidate",
+      "description": "Pooled Quero Assistir title inside a match session.",
+      "type": "object",
+      "properties": {
+        "itemKey": {
+          "type": "string",
+          "pattern": "^(movie|tv)_[0-9]+$"
+        },
+        "tmdbId": {
+          "type": "integer"
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["movie", "tv"]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "posterPath": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "backdropPath": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "overview": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "voteAverage": {
+          "type": "number"
+        },
+        "releaseDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "runtime": {
+          "type": "integer"
+        },
+        "numberOfSeasons": {
+          "type": "integer"
+        },
+        "genreIds": {
+          "type": "array"
+        },
+        "genres": {
+          "type": "array"
+        },
+        "providerIds": {
+          "type": "array"
+        },
+        "providerNames": {
+          "type": "array"
+        },
+        "addedByUids": {
+          "type": "array"
+        },
+        "addedByNames": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["itemKey", "tmdbId", "mediaType", "title", "voteAverage", "addedByUids", "addedByNames", "createdAt"]
+    },
+    "MatchSwipe": {
+      "title": "MatchSwipe",
+      "description": "Individual accept/reject swipe recorded by a session participant.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemKey": {
+          "type": "string",
+          "pattern": "^(movie|tv)_[0-9]+$"
+        },
+        "decision": {
+          "type": "string",
+          "enum": ["accept", "reject"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "itemKey", "decision", "createdAt"]
+    },
+    "ForumPost": {
+      "title": "ForumPost",
+      "description": "Public community discussion comment scoped to a movie, series, season, or episode.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemKey": {
+          "type": "string",
+          "pattern": "^(movie|tv)_[0-9]+$"
+        },
+        "scopeType": {
+          "type": "string",
+          "enum": ["work", "season", "episode"]
+        },
+        "scopeKey": {
+          "type": "string",
+          "pattern": "^(movie|tv)_[0-9]+(_main|_s[0-9]+|_s[0-9]+_e[0-9]+)$"
+        },
+        "seasonNumber": {
+          "type": "integer"
+        },
+        "episodeNumber": {
+          "type": "integer"
+        },
+        "authorId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "authorHandle": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "authorPhotoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "spoiler": {
+          "type": "boolean"
+        },
+        "rating": {
+          "type": "number"
+        },
+        "parentId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "replyToName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "gif"]
+        },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "itemKey", "scopeType", "scopeKey", "authorId", "authorName", "authorHandle", "content", "spoiler", "createdAt", "updatedAt"]
+    },
+    "ForumReaction": {
+      "title": "ForumReaction",
+      "description": "User like or dislike vote on a forum post.",
+      "type": "object",
+      "properties": {
+        "postId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "scopeKey": {
+          "type": "string",
+          "pattern": "^(movie|tv)_[0-9]+(_main|_s[0-9]+|_s[0-9]+_e[0-9]+)$"
+        },
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["like", "dislike"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["postId", "scopeKey", "uid", "type", "updatedAt"]
+    },
+    "CharacterVote": {
+      "title": "CharacterVote",
+      "description": "Per-user vote for best or worst character in a movie or TV episode.",
+      "type": "object",
+      "properties": {
+        "scopeKey": {
+          "type": "string",
+          "pattern": "^(movie|tv)_[0-9]+(_main|_s[0-9]+_e[0-9]+)$"
+        },
+        "itemKey": {
+          "type": "string",
+          "pattern": "^(movie|tv)_[0-9]+$"
+        },
+        "voteType": {
+          "type": "string",
+          "enum": ["best", "worst"]
+        },
+        "personId": {
+          "type": "integer"
+        },
+        "personName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "characterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "profilePath": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["scopeKey", "itemKey", "voteType", "personId", "personName", "characterName", "uid", "updatedAt"]
+    },
+    "FriendRecommendation": {
+      "title": "FriendRecommendation",
+      "description": "Movie or series recommendation posted to all accepted friends or a specific friend.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "authorHandle": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "authorPhotoURL": { "type": "string", "maxLength": 80000 },
+        "audienceType": { "type": "string", "enum": ["all_friends", "direct"] },
+        "recipientId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientName": { "type": "string", "maxLength": 80 },
+        "allowedViewerIds": { "type": "array" },
+        "itemKey": { "type": "string", "pattern": "^(movie|tv)_[0-9]+$" },
+        "tmdbId": { "type": "integer" },
+        "mediaType": { "type": "string", "enum": ["movie", "tv"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "posterPath": { "type": "string", "maxLength": 200 },
+        "releaseDate": { "type": "string", "maxLength": 20 },
+        "voteAverage": { "type": "number" },
+        "note": { "type": "string", "maxLength": 500 },
+        "spoiler": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "authorId", "authorName", "authorHandle", "audienceType", "allowedViewerIds", "itemKey", "tmdbId", "mediaType", "title", "voteAverage", "note", "spoiler", "createdAt", "updatedAt"]
+    },
+    "RecommendationLike": {
+      "title": "RecommendationLike",
+      "description": "Single user like on a friend recommendation.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account document (PII isolated to owner)."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public non-PII user display profile."
+    },
+    "/handles/{handle}": {
+      "schema": { "$ref": "#/entities/HandleLookup" },
+      "description": "Unique lowercase handle lookup mapping to UID."
+    },
+    "/users/{userId}/lists/{listId}": {
+      "schema": { "$ref": "#/entities/UserList" },
+      "description": "User watchlists."
+    },
+    "/users/{userId}/mediaItems/{itemKey}": {
+      "schema": { "$ref": "#/entities/UserMediaItem" },
+      "description": "Movies and series tracked in user watchlists or marked as watched."
+    },
+    "/sharedWantToWatch/{docId}": {
+      "schema": { "$ref": "#/entities/SharedWantToWatch" },
+      "description": "User want-to-watch items shared exclusively with accepted friends."
+    },
+    "/friendships/{friendshipId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Friendships between two authenticated users."
+    },
+    "/matchSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/MatchSession" },
+      "description": "Group Tinder-style match sessions."
+    },
+    "/sessionCodes/{code}": {
+      "schema": { "$ref": "#/entities/SessionCode" },
+      "description": "Invite code index resolving to a matchSession ID."
+    },
+    "/matchSessions/{sessionId}/participants/{participantUid}": {
+      "schema": { "$ref": "#/entities/MatchParticipant" },
+      "description": "Participants joined in a match session."
+    },
+    "/matchSessions/{sessionId}/candidates/{itemKey}": {
+      "schema": { "$ref": "#/entities/MatchCandidate" },
+      "description": "Combined want-to-watch candidates in a match session."
+    },
+    "/matchSessions/{sessionId}/swipes/{swipeId}": {
+      "schema": { "$ref": "#/entities/MatchSwipe" },
+      "description": "Swipe decisions in a match session."
+    },
+    "/forumPosts/{postId}": {
+      "schema": { "$ref": "#/entities/ForumPost" },
+      "description": "Community discussion comments scoped to a movie, series, season, or episode."
+    },
+    "/forumReactions/{reactionId}": {
+      "schema": { "$ref": "#/entities/ForumReaction" },
+      "description": "Per-user like/dislike reactions on forum posts."
+    },
+    "/characterVotes/{voteId}": {
+      "schema": { "$ref": "#/entities/CharacterVote" },
+      "description": "Per-user best/worst character votes for movies and TV episodes."
+    },
+    "/recommendations/{recId}": {
+      "schema": { "$ref": "#/entities/FriendRecommendation" },
+      "description": "Friend-to-friend and all-friends movie/series recommendations feed."
+    },
+    "/recommendations/{recId}/likes/{likerUid}": {
+      "schema": { "$ref": "#/entities/RecommendationLike" },
+      "description": "Per-user likes on friend recommendations."
+    }
+  }
+}

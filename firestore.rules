@@ -1,0 +1,848 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHandle(h) {
+      return h is string && h.size() >= 3 && h.size() <= 32 && h.matches('^[a-z0-9_]+$');
+    }
+
+    function isValidItemKey(k) {
+      return k is string && k.size() >= 3 && k.size() <= 64 && k.matches('^(movie|tv)_[0-9]+$');
+    }
+
+    function isValidCode(c) {
+      return c is string && c.size() >= 6 && c.size() <= 10 && c.matches('^[A-Z0-9]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidBoundedIntList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is int);
+    }
+
+    function isValidBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 128));
+    }
+
+    function isValidOptionalMediaLists(data) {
+      return (!('genreIds' in data) || isValidBoundedIntList(data.genreIds, 20))
+        && (!('genres' in data) || isValidBoundedStringList(data.genres, 20))
+        && (!('providerIds' in data) || isValidBoundedIntList(data.providerIds, 30))
+        && (!('providerNames' in data) || isValidBoundedStringList(data.providerNames, 30));
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string && (
+        url.size() == 0
+        || (url.size() <= 500 && (url.matches('^https://.*') || url.matches('^http://.*')))
+        || (url.size() <= 80000 && url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'))
+      );
+    }
+
+    function isValidFavoriteItem(item) {
+      return item is map
+        && item.keys().hasAll(['itemKey', 'tmdbId', 'mediaType', 'title'])
+        && item.keys().hasOnly(['itemKey', 'tmdbId', 'mediaType', 'title', 'posterPath'])
+        && isValidItemKey(item.itemKey)
+        && item.tmdbId is int && item.tmdbId > 0
+        && item.mediaType in ['movie', 'tv']
+        && item.title is string && item.title.size() >= 1 && item.title.size() <= 240
+        && (!('posterPath' in item) || (item.posterPath is string && item.posterPath.size() <= 200));
+    }
+
+    function isValidFavoriteList(arr) {
+      return arr is list
+        && arr.size() <= 3
+        && (arr.size() < 1 || isValidFavoriteItem(arr[0]))
+        && (arr.size() < 2 || isValidFavoriteItem(arr[1]))
+        && (arr.size() < 3 || isValidFavoriteItem(arr[2]));
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'handle', 'streamingIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'handle', 'photoURL', 'bio', 'favoriteItems', 'streamingIds',
+          'onboardingCompleted', 'privacyLevel', 'allowInvitesFrom', 'dismissedKeys', 'blockedUids',
+          'streamingAlertKeys', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isValidHandle(data.handle)
+        && (!('photoURL' in data) || isValidPhotoUrl(data.photoURL))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 280))
+        && (!('favoriteItems' in data) || isValidFavoriteList(data.favoriteItems))
+        && isValidBoundedIntList(data.streamingIds, 25)
+        && (!('onboardingCompleted' in data) || data.onboardingCompleted is bool)
+        && (!('privacyLevel' in data) || data.privacyLevel in ['public', 'friends'])
+        && (!('allowInvitesFrom' in data) || data.allowInvitesFrom in ['everyone', 'friends'])
+        && (!('dismissedKeys' in data) || isValidBoundedStringList(data.dismissedKeys, 200))
+        && (!('blockedUids' in data) || isValidBoundedStringList(data.blockedUids, 100))
+        && (!('streamingAlertKeys' in data) || isValidBoundedStringList(data.streamingAlertKeys, 100))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'handle', 'streamingIds', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'handle', 'photoURL', 'bio', 'favoriteItems', 'streamingIds',
+          'privacyLevel', 'allowInvitesFrom', 'watchedCount', 'movieCount', 'tvCount',
+          'totalHours', 'topGenres', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isValidHandle(data.handle)
+        && (!('photoURL' in data) || isValidPhotoUrl(data.photoURL))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 280))
+        && (!('favoriteItems' in data) || isValidFavoriteList(data.favoriteItems))
+        && isValidBoundedIntList(data.streamingIds, 25)
+        && (!('privacyLevel' in data) || data.privacyLevel in ['public', 'friends'])
+        && (!('allowInvitesFrom' in data) || data.allowInvitesFrom in ['everyone', 'friends'])
+        && (!('watchedCount' in data) || (data.watchedCount is int && data.watchedCount >= 0 && data.watchedCount <= 100000))
+        && (!('movieCount' in data) || (data.movieCount is int && data.movieCount >= 0 && data.movieCount <= 100000))
+        && (!('tvCount' in data) || (data.tvCount is int && data.tvCount >= 0 && data.tvCount <= 100000))
+        && (!('totalHours' in data) || (data.totalHours is int && data.totalHours >= 0 && data.totalHours <= 1000000))
+        && (!('topGenres' in data) || isValidBoundedStringList(data.topGenres, 10))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHandleDoc(data, handleId) {
+      return data.keys().hasAll(['uid', 'handle', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'handle', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid
+        && isValidHandle(data.handle) && data.handle == handleId
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserList(data, userId, listId) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'isDefaultWantToWatch', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'isDefaultWantToWatch', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == listId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.isDefaultWantToWatch is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaPayload(data) {
+      return data.tmdbId is int && data.tmdbId > 0
+        && data.mediaType in ['movie', 'tv']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && (!('posterPath' in data) || (data.posterPath is string && data.posterPath.size() <= 200))
+        && (!('backdropPath' in data) || (data.backdropPath is string && data.backdropPath.size() <= 200))
+        && (!('overview' in data) || (data.overview is string && data.overview.size() <= 2000))
+        && (data.voteAverage is number || data.voteAverage is int)
+        && data.voteAverage >= 0 && data.voteAverage <= 10
+        && (!('releaseDate' in data) || (data.releaseDate is string && data.releaseDate.size() <= 20))
+        && (!('runtime' in data) || (data.runtime is int && data.runtime >= 0 && data.runtime <= 2000))
+        && (!('numberOfSeasons' in data) || (data.numberOfSeasons is int && data.numberOfSeasons >= 0 && data.numberOfSeasons <= 200))
+        && isValidOptionalMediaLists(data);
+    }
+
+    function isValidUserMediaItem(data, userId, itemKey) {
+      return data.keys().hasAll(['itemKey', 'ownerId', 'tmdbId', 'mediaType', 'title', 'voteAverage', 'listIds', 'watched', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'itemKey', 'ownerId', 'tmdbId', 'mediaType', 'title', 'posterPath', 'backdropPath',
+          'overview', 'voteAverage', 'releaseDate', 'runtime', 'numberOfSeasons',
+          'genreIds', 'genres', 'providerIds', 'providerNames', 'listIds', 'watched', 'userRating',
+          'watchedEpisodesCount', 'watchedEpisodes', 'watchedAt', 'nextEpisodeToAirDate', 'nextEpisodeToAirLabel',
+          'createdAt', 'updatedAt'
+        ])
+        && data.itemKey is string && data.itemKey == itemKey && isValidItemKey(data.itemKey)
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && isValidMediaPayload(data)
+        && isValidBoundedStringList(data.listIds, 25)
+        && data.watched is bool
+        && (!('userRating' in data) || ((data.userRating is number || data.userRating is int) && data.userRating >= 0 && data.userRating <= 10))
+        && (!('watchedEpisodesCount' in data) || (data.watchedEpisodesCount is int && data.watchedEpisodesCount >= 0 && data.watchedEpisodesCount <= 10000))
+        && (!('watchedEpisodes' in data) || (data.watchedEpisodes is map && data.watchedEpisodes.size() <= 100))
+        && (!('watchedAt' in data) || data.watchedAt is timestamp || data.watchedAt == null)
+        && (!('nextEpisodeToAirDate' in data) || (data.nextEpisodeToAirDate is string && data.nextEpisodeToAirDate.size() <= 24))
+        && (!('nextEpisodeToAirLabel' in data) || (data.nextEpisodeToAirLabel is string && data.nextEpisodeToAirLabel.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedWantToWatch(data) {
+      return data.keys().hasAll(['itemKey', 'ownerId', 'ownerName', 'allowedViewerIds', 'tmdbId', 'mediaType', 'title', 'voteAverage', 'updatedAt'])
+        && data.keys().hasOnly([
+          'itemKey', 'ownerId', 'ownerName', 'allowedViewerIds', 'tmdbId', 'mediaType', 'title',
+          'posterPath', 'backdropPath', 'overview', 'voteAverage', 'releaseDate', 'runtime',
+          'numberOfSeasons', 'genreIds', 'genres', 'providerIds', 'providerNames', 'updatedAt'
+        ])
+        && isValidItemKey(data.itemKey)
+        && data.ownerId is string && data.ownerId == request.auth.uid
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80
+        && isValidBoundedStringList(data.allowedViewerIds, 30)
+        && data.ownerId in data.allowedViewerIds
+        && isValidMediaPayload(data)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendship(data) {
+      return data.keys().hasAll(['requesterId', 'recipientId', 'participantIds', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'requesterId', 'recipientId', 'participantIds', 'status',
+          'requesterName', 'recipientName', 'requesterHandle', 'recipientHandle',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.requesterId)
+        && isValidId(data.recipientId)
+        && data.requesterId != data.recipientId
+        && data.participantIds is list && data.participantIds.size() == 2
+        && data.requesterId in data.participantIds && data.recipientId in data.participantIds
+        && data.status in ['pending', 'accepted']
+        && (!('requesterName' in data) || (data.requesterName is string && data.requesterName.size() <= 80))
+        && (!('recipientName' in data) || (data.recipientName is string && data.recipientName.size() <= 80))
+        && (!('requesterHandle' in data) || (data.requesterHandle is string && data.requesterHandle.size() <= 32))
+        && (!('recipientHandle' in data) || (data.recipientHandle is string && data.recipientHandle.size() <= 32))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchSession(data, sessionId) {
+      return data.keys().hasAll(['id', 'code', 'creatorId', 'participantIds', 'matchRule', 'status', 'mediaTypeFilter', 'minRating', 'maxRuntime', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'code', 'creatorId', 'participantIds', 'matchRule', 'status',
+          'matchedItemKey', 'matchedTitle', 'mediaTypeFilter', 'minRating', 'maxRuntime',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == sessionId && isValidId(data.id)
+        && isValidCode(data.code)
+        && isValidId(data.creatorId)
+        && isValidBoundedStringList(data.participantIds, 15)
+        && data.creatorId in data.participantIds
+        && data.matchRule in ['all', 'majority']
+        && data.status in ['active', 'matched', 'closed']
+        && (!('matchedItemKey' in data) || isValidItemKey(data.matchedItemKey))
+        && (!('matchedTitle' in data) || (data.matchedTitle is string && data.matchedTitle.size() <= 240))
+        && data.mediaTypeFilter in ['all', 'movie', 'tv']
+        && (data.minRating is number || data.minRating is int) && data.minRating >= 0 && data.minRating <= 10
+        && data.maxRuntime is int && data.maxRuntime >= 0 && data.maxRuntime <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSessionCode(data, codeId) {
+      return data.keys().hasAll(['code', 'sessionId', 'creatorId', 'createdAt'])
+        && data.keys().hasOnly(['code', 'sessionId', 'creatorId', 'createdAt'])
+        && isValidCode(data.code) && data.code == codeId
+        && isValidId(data.sessionId)
+        && data.creatorId is string && data.creatorId == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMatchParticipant(data, participantUid) {
+      return data.keys().hasAll(['uid', 'displayName', 'streamingIds', 'joinedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'streamingIds', 'joinedAt'])
+        && data.uid is string && data.uid == participantUid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('photoURL' in data) || isValidPhotoUrl(data.photoURL))
+        && isValidBoundedIntList(data.streamingIds, 25)
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidMatchCandidate(data, itemKey) {
+      return data.keys().hasAll(['itemKey', 'tmdbId', 'mediaType', 'title', 'voteAverage', 'addedByUids', 'addedByNames', 'createdAt'])
+        && data.keys().hasOnly([
+          'itemKey', 'tmdbId', 'mediaType', 'title', 'posterPath', 'backdropPath',
+          'overview', 'voteAverage', 'releaseDate', 'runtime', 'numberOfSeasons',
+          'genreIds', 'genres', 'providerIds', 'providerNames', 'addedByUids', 'addedByNames', 'createdAt'
+        ])
+        && data.itemKey is string && data.itemKey == itemKey && isValidItemKey(data.itemKey)
+        && isValidMediaPayload(data)
+        && isValidBoundedStringList(data.addedByUids, 15) && data.addedByUids.size() >= 1
+        && isValidBoundedStringList(data.addedByNames, 15) && data.addedByNames.size() >= 1
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMatchSwipe(data) {
+      return data.keys().hasAll(['uid', 'itemKey', 'decision', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'itemKey', 'decision', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid
+        && isValidItemKey(data.itemKey)
+        && data.decision in ['accept', 'reject']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMediaUrl(url) {
+      return url is string && url.size() >= 10 && url.size() <= 350000
+        && (
+          url.matches('^https://.*')
+          || url.matches('^http://.*')
+          || url.matches('^data:image/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$')
+        );
+    }
+
+    function isValidForumPost(data, postId) {
+      return data.keys().hasAll(['id', 'itemKey', 'scopeType', 'scopeKey', 'authorId', 'authorName', 'authorHandle', 'content', 'spoiler', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'itemKey', 'scopeType', 'scopeKey', 'seasonNumber', 'episodeNumber',
+          'authorId', 'authorName', 'authorHandle', 'authorPhotoURL', 'content',
+          'spoiler', 'rating', 'parentId', 'replyToName', 'mediaType', 'mediaUrl',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == postId && isValidId(data.id)
+        && isValidItemKey(data.itemKey)
+        && data.scopeType in ['work', 'season', 'episode']
+        && data.scopeKey is string && data.scopeKey.size() >= 6 && data.scopeKey.size() <= 80
+        && data.scopeKey.matches('^(movie|tv)_[0-9]+(_main|_s[0-9]+|_s[0-9]+_e[0-9]+)$')
+        && (!('seasonNumber' in data) || (data.seasonNumber is int && data.seasonNumber >= 0 && data.seasonNumber <= 200))
+        && (!('episodeNumber' in data) || (data.episodeNumber is int && data.episodeNumber >= 0 && data.episodeNumber <= 5000))
+        && data.authorId is string && data.authorId == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && isValidHandle(data.authorHandle)
+        && (!('authorPhotoURL' in data) || isValidPhotoUrl(data.authorPhotoURL))
+        && data.content is string && data.content.size() <= 1500
+        && (data.content.size() >= 1 || ('mediaUrl' in data && isValidMediaUrl(data.mediaUrl)))
+        && data.spoiler is bool
+        && (!('rating' in data) || ((data.rating is number || data.rating is int) && data.rating >= 0 && data.rating <= 10))
+        && (!('parentId' in data) || isValidId(data.parentId))
+        && (!('replyToName' in data) || (data.replyToName is string && data.replyToName.size() <= 80))
+        && (!('mediaType' in data) || data.mediaType in ['image', 'gif'])
+        && (!('mediaUrl' in data) || isValidMediaUrl(data.mediaUrl))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidForumReaction(data, reactionId) {
+      return data.keys().hasAll(['postId', 'scopeKey', 'uid', 'type', 'updatedAt'])
+        && data.keys().hasOnly(['postId', 'scopeKey', 'uid', 'type', 'updatedAt'])
+        && isValidId(data.postId)
+        && data.scopeKey is string && data.scopeKey.size() >= 6 && data.scopeKey.size() <= 80
+        && data.scopeKey.matches('^(movie|tv)_[0-9]+(_main|_s[0-9]+|_s[0-9]+_e[0-9]+)$')
+        && data.uid is string && data.uid == request.auth.uid
+        && reactionId == (data.postId + '__' + request.auth.uid)
+        && data.type in ['like', 'dislike']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCharacterVote(data, voteId) {
+      return data.keys().hasAll(['scopeKey', 'itemKey', 'voteType', 'personId', 'personName', 'characterName', 'uid', 'updatedAt'])
+        && data.keys().hasOnly(['scopeKey', 'itemKey', 'voteType', 'personId', 'personName', 'characterName', 'profilePath', 'uid', 'updatedAt'])
+        && data.scopeKey is string && data.scopeKey.size() >= 6 && data.scopeKey.size() <= 80
+        && data.scopeKey.matches('^(movie|tv)_[0-9]+(_main|_s[0-9]+_e[0-9]+)$')
+        && isValidItemKey(data.itemKey)
+        && data.voteType in ['best', 'worst']
+        && data.personId is int && data.personId > 0
+        && data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 120
+        && data.characterName is string && data.characterName.size() >= 1 && data.characterName.size() <= 120
+        && (!('profilePath' in data) || (data.profilePath is string && data.profilePath.size() <= 200))
+        && data.uid is string && data.uid == request.auth.uid
+        && voteId == (data.scopeKey + '__' + data.voteType + '__' + request.auth.uid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecommendation(data, recId) {
+      return data.keys().hasAll([
+          'id', 'authorId', 'authorName', 'authorHandle', 'audienceType', 'allowedViewerIds',
+          'itemKey', 'tmdbId', 'mediaType', 'title', 'voteAverage', 'note', 'spoiler',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'authorId', 'authorName', 'authorHandle', 'authorPhotoURL', 'audienceType',
+          'recipientId', 'recipientName', 'allowedViewerIds', 'itemKey', 'tmdbId', 'mediaType',
+          'title', 'posterPath', 'releaseDate', 'voteAverage', 'note', 'spoiler',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == recId && isValidId(data.id)
+        && data.authorId is string && data.authorId == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && isValidHandle(data.authorHandle)
+        && (!('authorPhotoURL' in data) || isValidPhotoUrl(data.authorPhotoURL))
+        && data.audienceType in ['all_friends', 'direct']
+        && (!('recipientId' in data) || isValidId(data.recipientId))
+        && (!('recipientName' in data) || (data.recipientName is string && data.recipientName.size() <= 80))
+        && isValidBoundedStringList(data.allowedViewerIds, 30)
+        && data.allowedViewerIds.size() >= 1
+        && data.authorId in data.allowedViewerIds
+        && (
+          data.audienceType == 'all_friends'
+          || (
+            'recipientId' in data
+            && data.recipientId in data.allowedViewerIds
+            && data.allowedViewerIds.size() == 2
+          )
+        )
+        && isValidItemKey(data.itemKey)
+        && data.tmdbId is int && data.tmdbId > 0
+        && data.mediaType in ['movie', 'tv']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && (!('posterPath' in data) || (data.posterPath is string && data.posterPath.size() <= 200))
+        && (!('releaseDate' in data) || (data.releaseDate is string && data.releaseDate.size() <= 20))
+        && (data.voteAverage is number || data.voteAverage is int)
+        && data.voteAverage >= 0 && data.voteAverage <= 10
+        && data.note is string && data.note.size() <= 500
+        && data.spoiler is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isRecommendationViewer(recId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/recommendations/$(recId))
+        && request.auth.uid in get(/databases/$(database)/documents/recommendations/$(recId)).data.allowedViewerIds;
+    }
+
+    function isSessionParticipant(sessionId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/matchSessions/$(sessionId))
+        && request.auth.uid in get(/databases/$(database)/documents/matchSessions/$(sessionId)).data.participantIds;
+    }
+
+    // --- Collection Rules ---
+
+    // Connection check doc
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // Private User Document (Strict PII Isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'handle', 'photoURL', 'bio', 'favoriteItems', 'streamingIds',
+          'onboardingCompleted', 'privacyLevel', 'allowInvitesFrom', 'dismissedKeys',
+          'blockedUids', 'streamingAlertKeys', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // User Watchlists
+      match /lists/{listId} {
+        allow get: if isValidId(userId) && isValidId(listId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(listId) && isOwner(userId)
+          && isValidUserList(incoming(), userId, listId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(listId) && isOwner(userId)
+          && isValidUserList(incoming(), userId, listId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(listId) && isOwner(userId)
+          && existing().isDefaultWantToWatch == false;
+      }
+
+      // User Tracked Movies & Series (Watchlists + Watched)
+      match /mediaItems/{itemKey} {
+        allow get: if isValidId(userId) && isValidItemKey(itemKey) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidItemKey(itemKey) && isOwner(userId)
+          && isValidUserMediaItem(incoming(), userId, itemKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidItemKey(itemKey) && isOwner(userId)
+          && isValidUserMediaItem(incoming(), userId, itemKey)
+          && incoming().itemKey == existing().itemKey
+          && incoming().ownerId == existing().ownerId
+          && incoming().tmdbId == existing().tmdbId
+          && incoming().mediaType == existing().mediaType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'listIds', 'watched', 'userRating', 'watchedEpisodesCount', 'watchedEpisodes',
+            'watchedAt', 'nextEpisodeToAirDate', 'nextEpisodeToAirLabel', 'runtime',
+            'numberOfSeasons', 'providerIds', 'providerNames', 'genres', 'genreIds', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidItemKey(itemKey) && isOwner(userId);
+      }
+    }
+
+    // Public Non-PII Profiles
+    match /publicProfiles/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'handle', 'photoURL', 'bio', 'favoriteItems', 'streamingIds',
+          'privacyLevel', 'allowInvitesFrom', 'watchedCount', 'movieCount', 'tvCount',
+          'totalHours', 'topGenres', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Unique Handle Lookup (No list allowed; exact get only)
+    match /handles/{handle} {
+      allow get: if isValidHandle(handle) && isSignedIn();
+      allow create: if isValidHandle(handle) && isSignedIn()
+        && isValidHandleDoc(incoming(), handle)
+        && incoming().createdAt == request.time;
+    }
+
+    // Shared Want-To-Watch Items (Strictly filtered on allowedViewerIds or ownerId)
+    match /sharedWantToWatch/{docId} {
+      allow get: if isValidId(docId) && isSignedIn()
+        && (resource == null || request.auth.uid in existing().allowedViewerIds || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn()
+        && (request.auth.uid in resource.data.allowedViewerIds || resource.data.ownerId == request.auth.uid);
+      allow create: if isValidId(docId) && isSignedIn()
+        && isValidSharedWantToWatch(incoming())
+        && docId == (request.auth.uid + '_' + incoming().itemKey)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && isSignedIn()
+        && existing().ownerId == request.auth.uid
+        && isValidSharedWantToWatch(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().itemKey == existing().itemKey
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ownerName', 'allowedViewerIds', 'runtime', 'numberOfSeasons',
+          'providerIds', 'providerNames', 'updatedAt'
+        ]);
+      allow delete: if isValidId(docId) && isSignedIn()
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // Friendships
+    match /friendships/{friendshipId} {
+      allow get: if isValidId(friendshipId) && isSignedIn()
+        && (resource == null || request.auth.uid in existing().participantIds);
+      allow list: if isSignedIn()
+        && request.auth.uid in resource.data.participantIds;
+      allow create: if isValidId(friendshipId) && isSignedIn()
+        && isValidFriendship(incoming())
+        && incoming().requesterId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(friendshipId) && isSignedIn()
+        && isValidFriendship(incoming())
+        && request.auth.uid == existing().recipientId
+        && existing().status == 'pending'
+        && incoming().status == 'accepted'
+        && incoming().requesterId == existing().requesterId
+        && incoming().recipientId == existing().recipientId
+        && incoming().participantIds == existing().participantIds
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(friendshipId) && isSignedIn()
+        && request.auth.uid in existing().participantIds;
+    }
+
+    // Session Invite Codes (Exact get only; no list)
+    match /sessionCodes/{code} {
+      allow get: if isValidCode(code) && isSignedIn();
+      allow create: if isValidCode(code) && isSignedIn()
+        && isValidSessionCode(incoming(), code)
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/matchSessions/$(incoming().sessionId));
+    }
+
+    // Group Match Sessions
+    match /matchSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedIn();
+      allow list: if isSignedIn()
+        && request.auth.uid in resource.data.participantIds;
+      allow create: if isValidId(sessionId) && isSignedIn()
+        && isValidMatchSession(incoming(), sessionId)
+        && incoming().creatorId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(sessionId) && isSignedIn()
+        && existing().status != 'closed'
+        && isValidMatchSession(incoming(), sessionId)
+        && incoming().id == existing().id
+        && incoming().code == existing().code
+        && incoming().creatorId == existing().creatorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Join session (authenticated user adds themselves)
+          (
+            !(request.auth.uid in existing().participantIds)
+            && request.auth.uid in incoming().participantIds
+            && incoming().participantIds.hasAll(existing().participantIds)
+            && incoming().participantIds.size() == existing().participantIds.size() + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['participantIds', 'updatedAt'])
+          )
+          ||
+          // Action 2: Participant records match result or resumes/closes session
+          (
+            request.auth.uid in existing().participantIds
+            && incoming().participantIds == existing().participantIds
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'matchedItemKey', 'matchedTitle', 'updatedAt'])
+          )
+          ||
+          // Action 3: Session creator updates or resets room filters
+          (
+            request.auth.uid == existing().creatorId
+            && incoming().participantIds == existing().participantIds
+            && incoming().diff(existing()).affectedKeys().hasOnly(['mediaTypeFilter', 'minRating', 'maxRuntime', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(sessionId) && isSignedIn()
+        && existing().creatorId == request.auth.uid;
+
+      // Session Participants (verified via parent session)
+      match /participants/{participantUid} {
+        allow get, list: if isSessionParticipant(sessionId);
+        allow create: if isValidId(participantUid) && isSignedIn()
+          && isValidMatchParticipant(incoming(), participantUid)
+          && participantUid == request.auth.uid
+          && request.auth.uid in getAfter(/databases/$(database)/documents/matchSessions/$(sessionId)).data.participantIds
+          && incoming().joinedAt == request.time;
+        allow delete: if isValidId(participantUid) && isSignedIn()
+          && (participantUid == request.auth.uid || get(/databases/$(database)/documents/matchSessions/$(sessionId)).data.creatorId == request.auth.uid);
+      }
+
+      // Session Candidates (verified via parent session)
+      match /candidates/{itemKey} {
+        allow get, list: if isSessionParticipant(sessionId);
+        allow create: if isValidItemKey(itemKey) && isSessionParticipant(sessionId)
+          && isValidMatchCandidate(incoming(), itemKey)
+          && incoming().createdAt == request.time;
+        allow update: if isValidItemKey(itemKey) && isSessionParticipant(sessionId)
+          && isValidMatchCandidate(incoming(), itemKey)
+          && incoming().itemKey == existing().itemKey
+          && incoming().tmdbId == existing().tmdbId
+          && incoming().mediaType == existing().mediaType
+          && incoming().createdAt == existing().createdAt
+          && incoming().addedByUids.hasAll(existing().addedByUids)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['addedByUids', 'addedByNames']);
+      }
+
+      // Session Swipes (verified via parent session)
+      match /swipes/{swipeId} {
+        allow get, list: if isSessionParticipant(sessionId);
+        allow create: if isValidId(swipeId) && isSessionParticipant(sessionId)
+          && isValidMatchSwipe(incoming())
+          && swipeId == (incoming().itemKey + '__' + request.auth.uid)
+          && get(/databases/$(database)/documents/matchSessions/$(sessionId)).data.status != 'closed'
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(swipeId) && isSessionParticipant(sessionId)
+          && isValidMatchSwipe(incoming())
+          && swipeId == (incoming().itemKey + '__' + request.auth.uid)
+          && get(/databases/$(database)/documents/matchSessions/$(sessionId)).data.status != 'closed'
+          && incoming().uid == existing().uid
+          && incoming().itemKey == existing().itemKey
+          && incoming().diff(existing()).affectedKeys().hasOnly(['decision', 'createdAt'])
+          && incoming().createdAt == request.time;
+      }
+    }
+
+    // Community Forum Posts (Public across authenticated users, scoped by work/season/episode)
+    match /forumPosts/{postId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(postId) && isSignedIn()
+        && isValidForumPost(incoming(), postId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(postId) && isSignedIn()
+        && existing().authorId == request.auth.uid
+        && isValidForumPost(incoming(), postId)
+        && incoming().id == existing().id
+        && incoming().itemKey == existing().itemKey
+        && incoming().scopeType == existing().scopeType
+        && incoming().scopeKey == existing().scopeKey
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'spoiler', 'updatedAt']);
+      allow delete: if isValidId(postId) && isSignedIn()
+        && existing().authorId == request.auth.uid;
+    }
+
+    // Forum Reactions (Per-user like/dislike; strict owner-write, authenticated read)
+    match /forumReactions/{reactionId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(reactionId) && isSignedIn()
+        && isValidForumReaction(incoming(), reactionId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(reactionId) && isSignedIn()
+        && existing().uid == request.auth.uid
+        && isValidForumReaction(incoming(), reactionId)
+        && incoming().postId == existing().postId
+        && incoming().scopeKey == existing().scopeKey
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'updatedAt']);
+      allow delete: if isValidId(reactionId) && isSignedIn()
+        && existing().uid == request.auth.uid;
+    }
+
+    // Best/Worst Character Votes (Movies & TV Episodes; owner-write, authenticated read)
+    match /characterVotes/{voteId} {
+      allow get, list: if isSignedIn();
+      allow create: if isValidId(voteId) && isSignedIn()
+        && isValidCharacterVote(incoming(), voteId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(voteId) && isSignedIn()
+        && existing().uid == request.auth.uid
+        && isValidCharacterVote(incoming(), voteId)
+        && incoming().scopeKey == existing().scopeKey
+        && incoming().itemKey == existing().itemKey
+        && incoming().voteType == existing().voteType
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['personId', 'personName', 'characterName', 'profilePath', 'updatedAt']);
+      allow delete: if isValidId(voteId) && isSignedIn()
+        && existing().uid == request.auth.uid;
+    }
+
+    // Friend Recommendations Feed (all friends or direct friend-to-friend)
+    match /recommendations/{recId} {
+      allow get: if isValidId(recId) && isSignedIn()
+        && (resource == null || request.auth.uid in existing().allowedViewerIds || existing().authorId == request.auth.uid);
+      allow list: if isSignedIn()
+        && (request.auth.uid in resource.data.allowedViewerIds || resource.data.authorId == request.auth.uid);
+      allow create: if isValidId(recId) && isSignedIn()
+        && isValidRecommendation(incoming(), recId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(recId) && isSignedIn()
+        && existing().authorId == request.auth.uid
+        && isValidRecommendation(incoming(), recId)
+        && incoming().id == existing().id
+        && incoming().authorId == existing().authorId
+        && incoming().audienceType == existing().audienceType
+        && incoming().allowedViewerIds == existing().allowedViewerIds
+        && incoming().itemKey == existing().itemKey
+        && incoming().tmdbId == existing().tmdbId
+        && incoming().mediaType == existing().mediaType
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'spoiler', 'updatedAt']);
+      allow delete: if isValidId(recId) && isSignedIn()
+        && existing().authorId == request.auth.uid;
+
+      match /likes/{likerUid} {
+        allow get, list: if isValidId(recId) && isRecommendationViewer(recId);
+        allow create: if isValidId(recId) && isValidId(likerUid)
+          && likerUid == request.auth.uid
+          && isRecommendationViewer(recId)
+          && incoming().keys().hasAll(['uid', 'createdAt'])
+          && incoming().keys().hasOnly(['uid', 'createdAt'])
+          && incoming().uid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow delete: if isValidId(recId) && isValidId(likerUid)
+          && likerUid == request.auth.uid;
+      }
+    }
+
+    // In-App Notifications (recipient reads/marks read/deletes; any signed-in peer creates for another user)
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn()
+        && (resource == null || existing().recipientUid == request.auth.uid);
+      allow list: if isSignedIn()
+        && resource.data.recipientUid == request.auth.uid;
+      allow create: if isValidId(notifId) && isSignedIn()
+        && incoming().keys().hasAll([
+          'id', 'recipientUid', 'actorUid', 'actorName', 'actorHandle',
+          'type', 'title', 'body', 'targetType', 'read', 'createdAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'recipientUid', 'actorUid', 'actorName', 'actorHandle',
+          'type', 'title', 'body', 'targetType', 'targetId', 'read', 'createdAt'
+        ])
+        && incoming().id == notifId
+        && isValidId(incoming().recipientUid)
+        && incoming().actorUid == request.auth.uid
+        && incoming().recipientUid != request.auth.uid
+        && incoming().actorName is string && incoming().actorName.size() >= 1 && incoming().actorName.size() <= 80
+        && isValidHandle(incoming().actorHandle)
+        && incoming().type in ['recommendation', 'friend_request', 'friend_accepted', 'forum_reply', 'match_found', 'match_join']
+        && incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 140
+        && incoming().body is string && incoming().body.size() <= 280
+        && incoming().targetType in ['media', 'feed', 'match', 'friends', 'profile']
+        && (!('targetId' in incoming()) || (incoming().targetId is string && incoming().targetId.size() <= 128))
+        && incoming().read == false
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(notifId) && isSignedIn()
+        && existing().recipientUid == request.auth.uid
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+        && incoming().read is bool;
+      allow delete: if isValidId(notifId) && isSignedIn()
+        && existing().recipientUid == request.auth.uid;
+    }
+
+    // Write-only Moderation Reports (protects reporters & prevents tampering)
+    match /reports/{reportId} {
+      allow create: if isValidId(reportId) && isSignedIn()
+        && incoming().keys().hasAll(['id', 'reporterUid', 'targetType', 'targetId', 'reason', 'createdAt'])
+        && incoming().keys().hasOnly(['id', 'reporterUid', 'targetType', 'targetId', 'targetAuthorUid', 'reason', 'details', 'createdAt'])
+        && incoming().id == reportId
+        && incoming().reporterUid == request.auth.uid
+        && incoming().targetType in ['forum_post', 'recommendation', 'user']
+        && incoming().targetId is string && incoming().targetId.size() >= 1 && incoming().targetId.size() <= 128
+        && (!('targetAuthorUid' in incoming()) || isValidId(incoming().targetAuthorUid))
+        && incoming().reason in ['spam', 'spoiler', 'offense', 'inappropriate', 'other']
+        && (!('details' in incoming()) || (incoming().details is string && incoming().details.size() <= 500))
+        && incoming().createdAt == request.time;
+    }
+
+    // Publicly Shareable List Snapshots (exact get allowed even for logged-out visitors)
+    match /sharedLists/{shareId} {
+      allow get: if isValidId(shareId);
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(shareId) && isSignedIn()
+        && incoming().keys().hasAll(['id', 'ownerId', 'ownerName', 'ownerHandle', 'name', 'items', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'ownerId', 'ownerName', 'ownerHandle', 'name', 'items', 'createdAt', 'updatedAt'])
+        && incoming().id == shareId
+        && incoming().ownerId == request.auth.uid
+        && incoming().ownerName is string && incoming().ownerName.size() >= 1 && incoming().ownerName.size() <= 80
+        && isValidHandle(incoming().ownerHandle)
+        && incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 60
+        && incoming().items is list && incoming().items.size() <= 50
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(shareId) && isSignedIn()
+        && existing().ownerId == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 60
+        && incoming().items is list && incoming().items.size() <= 50
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'ownerHandle', 'name', 'items', 'updatedAt']);
+      allow delete: if isValidId(shareId) && isSignedIn()
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

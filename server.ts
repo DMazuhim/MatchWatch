@@ -793,7 +793,7 @@ async function fetchFullMediaDetails(
   }
 }
 
-async function startServer() {
+async function createApiApp() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
@@ -2005,6 +2005,13 @@ async function startServer() {
     }
   });
 
+  return app;
+}
+
+export const appPromise = createApiApp();
+
+async function startServer() {
+  const app = await appPromise;
   const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV === 'production') {
@@ -2042,4 +2049,6 @@ async function startServer() {
   });
 }
 
-startServer();
+if (process.env.VERCEL !== '1') {
+  startServer();
+}

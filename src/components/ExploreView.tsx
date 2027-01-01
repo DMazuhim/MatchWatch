@@ -54,6 +54,7 @@ interface ExploreViewProps {
   userStreamingIds: number[];
   mediaMap: Map<string, UserMediaItem>;
   tmdbConfigured: boolean;
+  tmdbConfigError: string | null;
   onOpenDetail: (
     item: MediaItem,
     options?: { initialTab?: 'seasons'; initialSeasonNumber?: number }
@@ -72,6 +73,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   userStreamingIds,
   mediaMap,
   tmdbConfigured,
+  tmdbConfigError,
   onOpenDetail,
   onToggleWantToWatch,
   onToggleWatched,
@@ -231,6 +233,14 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               variáveis de ambiente do servidor para carregar filmes, séries e catálogos de
               streaming do Brasil.
             </p>
+          </div>
+        </div>
+      ) : tmdbConfigError ? (
+        <div className="rounded-2xl bg-[#13151C] p-6 flex items-start gap-3">
+          <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <h3 className="text-sm font-semibold text-white">Erro ao carregar configuração do TMDB</h3>
+            <p className="text-xs text-zinc-400">{tmdbConfigError}</p>
           </div>
         </div>
       ) : errorMsg ? (

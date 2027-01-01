@@ -123,6 +123,7 @@ const MainShell: React.FC = () => {
   const [sharedListId, setSharedListId] = useState<string | null>(null);
 
   const [tmdbConfigured, setTmdbConfigured] = useState(true);
+  const [tmdbConfigError, setTmdbConfigError] = useState<string | null>(null);
   const [genres, setGenres] = useState<GenreOption[]>([]);
   const [providers, setProviders] = useState<WatchProvider[]>([]);
   const [detailItem, setDetailItem] = useState<MediaItem | null>(null);
@@ -263,10 +264,18 @@ const MainShell: React.FC = () => {
         if (cancelled) return;
         setTmdbConfigured(health.tmdbConfigured);
         if (health.tmdbConfigured) {
-          const cfg = await fetchTmdbConfig();
-          if (!cancelled) {
-            setGenres(cfg.genres);
-            setProviders(cfg.providers);
+          try {
+            const cfg = await fetchTmdbConfig();
+            if (!cancelled) {
+              setGenres(cfg.genres);
+              setProviders(cfg.providers);
+            }
+          } catch (err) {
+            if (!cancelled) {
+              setTmdbConfigError(
+                err instanceof Error ? err.message : 'Erro ao carregar configuração do TMDB.'
+              );
+            }
           }
         }
       })
@@ -726,6 +735,7 @@ const MainShell: React.FC = () => {
                 userStreamingIds={profile.streamingIds}
                 mediaMap={mediaMap}
                 tmdbConfigured={tmdbConfigured}
+                tmdbConfigError={tmdbConfigError}
                 onOpenDetail={handleOpenDetail}
                 onToggleWantToWatch={handleToggleWantToWatch}
                 onToggleWatched={handleToggleWatched}

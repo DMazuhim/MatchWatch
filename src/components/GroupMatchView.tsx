@@ -38,6 +38,7 @@ import {
   passesSessionFilter,
   recordMatchSwipe,
   resetSessionFilters,
+  setParticipantMatchList,
   syncSessionPool,
   updateSessionMatchStatus,
 } from '../lib/matchActions';
@@ -55,12 +56,14 @@ import type {
   MediaTypeFilter,
   PublicProfile,
   UserMediaItem,
+  UserList,
   UserProfile,
   WatchProvider,
 } from '../types';
 
 interface GroupMatchViewProps {
   profile: UserProfile;
+  lists: UserList[];
   wantToWatchItems: UserMediaItem[];
   acceptedFriendProfiles: PublicProfile[];
   genres: GenreOption[];
@@ -250,6 +253,7 @@ const SwipeCard: React.FC<SwipeCardProps> = ({
 
 export const GroupMatchView: React.FC<GroupMatchViewProps> = ({
   profile,
+  lists,
   wantToWatchItems,
   acceptedFriendProfiles,
   genres,
@@ -269,6 +273,12 @@ export const GroupMatchView: React.FC<GroupMatchViewProps> = ({
 
   // Lobby creation state
   const [selectedFriendUids, setSelectedFriendUids] = useState<string[]>([]);
+  const [selectedListId, setSelectedListId] = useState<string>(
+    lists.find((list) => list.isDefaultWantToWatch)?.id || lists[0]?.id || ''
+  );
+  const [joinListId, setJoinListId] = useState<string>(
+    lists.find((list) => list.isDefaultWantToWatch)?.id || lists[0]?.id || ''
+  );
   const [matchRule, setMatchRule] = useState<'all' | 'majority'>('all');
   const [mediaTypeFilter, setMediaTypeFilter] = useState<MediaTypeFilter>('all');
   const [minRating, setMinRating] = useState<number>(0);
@@ -284,6 +294,18 @@ export const GroupMatchView: React.FC<GroupMatchViewProps> = ({
   // Client-side deck filters inside active swipe session
   const [deckFilters, setDeckFilters] = useState<MediaFilters>(DEFAULT_FILTERS);
   const [showDeckFilters, setShowDeckFilters] = useState(false);
+
+  useEffect(() => {
+    if (lists.length === 0) return;
+    const fallbackId =
+      lists.find((list) => list.isDefaultWantToWatch)?.id || lists[0]?.id || '';
+    setSelectedListId((current) =>
+      lists.some((list) => list.id === current) ? current : fallbackId
+    );
+    setJoinListId((current) =>
+      lists.some((list) => list.id === current) ? current : fallbackId
+    );
+  }, [lists]);
 
   const [sharedCountsByFriend, setSharedCountsByFriend] = useState<Record<string, number>>({});
   const totalFriendSharedCount = useMemo(
@@ -425,6 +447,28 @@ export const GroupMatchView: React.FC<GroupMatchViewProps> = ({
     () => wantToWatchItems.map((i) => i.itemKey).sort().join(','),
     [wantToWatchItems]
   );
+  const selectedList = useMemo(
+    () => lists.find((list) => list.id === selectedListId) || lists[0] || null,
+    [lists, selectedListId]
+  );
+  const selectedListItems = useMemo(
+    () =>
+      selectedList
+        ? wantToWatchItems.filter((item) => item.listIds.includes(selectedList.id))
+        : [],
+    [wantToWatchItems, selectedList]
+  );
+  const joinList = useMemo(
+    () => lists.find((list) => list.id === joinListId) || lists[0] || null,
+    [lists, joinListId]
+  );
+  const joinListItems = useMemo(
+    () =>
+      joinList
+        ? wantToWatchItems.filter((item) => item.listIds.includes(joinList.id))
+        : [],
+    [wantToWatchItems, joinList]
+  );
 
   // Ensure current user's watchlisted titles AND friends' shared lists are merged into the opened session
   useEffect(() => {
@@ -432,7 +476,14 @@ export const GroupMatchView: React.FC<GroupMatchViewProps> = ({
     let cancelled = false;
     setSyncingPool(true);
     setSyncNotice(null);
-    syncSessionPool(activeSession.id, activeSession, profile, wantToWatchItems)
+    syncSessionPool(
+      activeSession.id,
+      activeSession,
+      profile,
+      joinListItems,
+      joinList?.id,
+      joinList?.name
+    )
       .then(() => {
         if (!cancelled) setErrorMsg(null);
       })
@@ -458,6 +509,7 @@ export const GroupMatchView: React.FC<GroupMatchViewProps> = ({
     activeSession?.maxRuntime,
     profile.uid,
     wantToWatchKeySig,
+    joinListId,
     totalFriendSharedCount,
   ]);
 
@@ -470,7 +522,14 @@ export const GroupMatchView: React.FC<GroupMatchViewProps> = ({
       if (onResyncSharedWatchlist) {
         await onResyncSharedWatchlist();
       }
-      const res = await syncSessionPool(activeSession.id, activeSession, profile, wantToWatchItems);
+      const res = await syncSessionPool(
+        activeSession.id,
+        activeSession,
+        profile,
+        joinListItems,
+        joinList?.id,
+        joinList?.name
+      );
       if (res.totalCandidatesInRoom === 0) {
         setSyncNotice(
           `Sincronizado: sua lista tem ${res.myRawCount} títulos (${res.myEligibleCount} compatíveis com os filtros da sala); listas de amigos visíveis: ${res.friendSharedCount}.`
@@ -626,7 +685,9 @@ export const GroupMatchView: React.FC<GroupMatchViewProps> = ({
       const sessId = await createGroupMatchSession({
         currentUser: profile,
         selectedFriends: selected,
-        myWantToWatch: wantToWatchItems,
+        mySelectedList: selectedListItems,
+        selectedListId: selectedList?.id || '',
+        selectedListName: selectedList?.name || 'Lista',
         matchRule,
         mediaTypeFilter,
         minRating,
@@ -646,7 +707,13 @@ export const GroupMatchView: React.FC<GroupMatchViewProps> = ({
     setBusy(true);
     setErrorMsg(null);
     try {
-      const sessId = await joinSessionByCode(joinCodeInput, profile, wantToWatchItems);
+      const sessId = await joinSessionByCode(
+        joinCodeInput,
+        profile,
+        joinListItems,
+        joinList?.id || '',
+        joinList?.name || 'Lista'
+      );
       setActiveSessionId(sessId);
       setJoinCodeInput('');
     } catch (err) {
@@ -951,7 +1018,7 @@ export const GroupMatchView: React.FC<GroupMatchViewProps> = ({
                     {wantToWatchItems.length === 1 ? 'título' : 'títulos'}. Amigos com{' '}
                     <strong className="text-zinc-200">· 0</strong> precisam abrir o CineMatch na
                     conta deles (recarregar a página se já estava aberta) e adicionar filmes/séries
-                    em &ldquo;Quero Assistir&rdquo;.
+                    em uma lista para o Match.
                   </p>
                 )}
               </div>
@@ -1102,7 +1169,7 @@ export const GroupMatchView: React.FC<GroupMatchViewProps> = ({
           Match em Grupo
         </h1>
         <p className="text-sm text-zinc-400">
-          Junte as listas &ldquo;Quero Assistir&rdquo; e deslize para decidir juntos.
+          Escolha uma lista de cada participante e deslize para decidir juntos.
         </p>
       </div>
 
@@ -1158,6 +1225,35 @@ export const GroupMatchView: React.FC<GroupMatchViewProps> = ({
                     </button>
                   </div>
 
+                  {s.participantIds.includes(profile.uid) && (
+                    <label className="space-y-1.5">
+                      <span className="text-xs text-zinc-400 block">Minha lista nesta sala</span>
+                      <select
+                        value={joinList?.id || ''}
+                        onChange={async (event) => {
+                          const listId = event.target.value;
+                          const list = lists.find((item) => item.id === listId);
+                          if (!list) return;
+                          setJoinListId(listId);
+                          try {
+                            await setParticipantMatchList(s.id, profile.uid, listId, list.name);
+                          } catch (err) {
+                            setErrorMsg(
+                              err instanceof Error ? err.message : 'Erro ao alterar sua lista da sala.'
+                            );
+                          }
+                        }}
+                        className="w-full min-h-[40px] px-3 rounded-lg bg-[#1A1D26] text-xs text-white border border-transparent focus:outline-none focus:ring-1 focus:ring-rose-500"
+                      >
+                        {lists.map((list) => (
+                          <option key={list.id} value={list.id}>
+                            {list.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
                   <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
                     <div className="flex items-center gap-2 min-w-0">
                       <div className="flex -space-x-2 shrink-0">
@@ -1209,9 +1305,26 @@ export const GroupMatchView: React.FC<GroupMatchViewProps> = ({
               <div className="space-y-0.5">
                 <h2 className="text-base font-semibold text-white">Criar nova sala</h2>
                 <p className="text-xs text-zinc-400 tabular-nums">
-                  {wantToWatchItems.length} {wantToWatchItems.length === 1 ? 'título' : 'títulos'} na sua lista &ldquo;Quero Assistir&rdquo;
+                  {selectedListItems.length} {selectedListItems.length === 1 ? 'título' : 'títulos'} na lista selecionada
                 </p>
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-zinc-400 block">
+                Lista usada no Match
+              </label>
+              <select
+                value={selectedList?.id || ''}
+                onChange={(event) => setSelectedListId(event.target.value)}
+                className="w-full min-h-[42px] px-3 rounded-xl bg-[#1A1D26] text-xs text-white border border-transparent focus:outline-none focus:ring-1 focus:ring-rose-500"
+              >
+                {lists.map((list) => (
+                  <option key={list.id} value={list.id}>
+                    {list.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {acceptedFriendProfiles.length === 0 ? (
@@ -1418,11 +1531,27 @@ export const GroupMatchView: React.FC<GroupMatchViewProps> = ({
             <h2 className="text-base font-semibold text-white">Entrar com código</h2>
             <p className="text-xs text-zinc-400 leading-relaxed">
               Recebeu um código de sala? Digite abaixo para entrar direto na votação com o grupo e
-              usar sua lista &ldquo;Quero Assistir&rdquo;.
+              escolha qual lista será usada.
             </p>
           </div>
 
           <form onSubmit={handleJoinSession} className="space-y-3">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-zinc-400 block">
+                Minha lista para o Match
+              </label>
+              <select
+                value={joinList?.id || ''}
+                onChange={(event) => setJoinListId(event.target.value)}
+                className="w-full min-h-[42px] px-3 rounded-xl bg-[#1A1D26] text-xs text-white border border-transparent focus:outline-none focus:ring-1 focus:ring-rose-500"
+              >
+                {lists.map((list) => (
+                  <option key={list.id} value={list.id}>
+                    {list.name}
+                  </option>
+                ))}
+              </select>
+            </div>
             <input
               type="text"
               value={joinCodeInput}

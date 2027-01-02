@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
-  BookmarkCheck,
   Check,
   ChevronDown,
   ChevronUp,
@@ -14,17 +13,19 @@ import {
   X,
 } from 'lucide-react';
 import { fetchSuggestions, getTmdbImageUrl } from '../lib/tmdbClient';
-import { DEFAULT_LIST_ID } from '../lib/userActions';
+import { ListPickerMenu } from './ListPickerMenu';
 import type {
   MediaItem,
   SuggestionItem,
   SuggestionProfileSummary,
+  UserList,
   UserMediaItem,
 } from '../types';
 
 interface SuggestionsViewProps {
   embedded?: boolean;
   mediaItems: UserMediaItem[];
+  lists?: UserList[];
   mediaMap: Map<string, UserMediaItem>;
   userStreamingIds: number[];
   dismissedKeys?: string[];
@@ -32,6 +33,7 @@ interface SuggestionsViewProps {
   onOpenDetail: (item: MediaItem) => void;
   onOpenPerson: (personId: number, name: string, profilePath?: string) => void;
   onToggleWantToWatch: (item: MediaItem) => void;
+  onToggleList?: (item: MediaItem, listId: string) => Promise<void>;
   onToggleWatched: (item: MediaItem) => void;
   onGoToExplore: () => void;
 }
@@ -52,6 +54,7 @@ function buildShortReason(item: SuggestionItem): string {
 export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   embedded = false,
   mediaItems,
+  lists = [],
   mediaMap,
   userStreamingIds,
   dismissedKeys = [],
@@ -59,20 +62,27 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   onOpenDetail,
   onOpenPerson,
   onToggleWantToWatch,
+  onToggleList,
   onToggleWatched,
   onGoToExplore,
 }) => {
-  const [mediaTypeFilter, setMediaTypeFilter] = useState<'all' | 'movie' | 'tv'>('all');
+  const [mediaTypeFilter, setMediaTypeFilter] = useState<'movie' | 'tv'>('movie');
   const [onlyMyStreamings, setOnlyMyStreamings] = useState(false);
   const [items, setItems] = useState<SuggestionItem[]>([]);
   const [summary, setSummary] = useState<SuggestionProfileSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showMethod, setShowMethod] = useState(false);
+  const requestIdRef = useRef(0);
 
   const watchedItems = useMemo(
     () => mediaItems.filter((i) => i.watched),
     [mediaItems]
+  );
+
+  const watchedItemsForType = useMemo(
+    () => watchedItems.filter((item) => item.mediaType === mediaTypeFilter),
+    [watchedItems, mediaTypeFilter]
   );
 
   const excludeKeys = useMemo(
@@ -87,32 +97,40 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   );
 
   const loadSuggestions = useCallback(async () => {
-    if (watchedItems.length === 0) {
+    const requestId = ++requestIdRef.current;
+    if (watchedItemsForType.length === 0) {
       setItems([]);
       setSummary(null);
+      setLoading(false);
+      setError(null);
       return;
     }
     setLoading(true);
     setError(null);
     try {
       const data = await fetchSuggestions({
-        watchedItems,
+        watchedItems: watchedItemsForType,
         excludeKeys,
         mediaTypeFilter,
         streamingIds: userStreamingIds,
         onlyMyStreamings: onlyMyStreamings && userStreamingIds.length > 0,
       });
+      if (requestId !== requestIdRef.current) return;
       setItems(data.results || []);
       setSummary(data.profileSummary || null);
     } catch (err) {
+      if (requestId !== requestIdRef.current) return;
       setError(err instanceof Error ? err.message : 'Erro ao gerar sugestões.');
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [watchedItems.length, dismissedKeys.length, mediaTypeFilter, onlyMyStreamings, userStreamingIds.length]);
+  }, [watchedItemsForType, excludeKeys, mediaTypeFilter, onlyMyStreamings, userStreamingIds]);
 
   useEffect(() => {
     loadSuggestions();
+    return () => {
+      requestIdRef.current += 1;
+    };
   }, [loadSuggestions]);
 
   if (watchedItems.length === 0) {
@@ -187,7 +205,6 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
         <div className="inline-flex items-center p-1 rounded-xl bg-[#151821]">
           {(
             [
-              { id: 'all', label: 'Todos' },
               { id: 'movie', label: 'Filmes' },
               { id: 'tv', label: 'Séries' },
             ] as const
@@ -324,7 +341,11 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
       )}
 
       {/* Results */}
-      {loading && visibleItems.length === 0 ? (
+      {watchedItemsForType.length === 0 ? (
+        <div className="rounded-2xl bg-[#13151C] p-8 text-center text-xs text-zinc-400">
+          Marque {mediaTypeFilter === 'movie' ? 'filmes' : 'séries'} como assistidos para receber sugestões desse tipo.
+        </div>
+      ) : loading && visibleItems.length === 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {Array.from({ length: 6 }).map((_, idx) => (
             <div key={idx} className="rounded-2xl bg-[#13151C] p-3.5 flex gap-3.5 animate-pulse">
@@ -356,7 +377,6 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
           {visibleItems.map((item) => {
             const posterUrl = getTmdbImageUrl(item.posterPath, 'w342');
             const userItem = mediaMap.get(item.itemKey);
-            const inWantToWatch = Boolean(userItem?.listIds.includes(DEFAULT_LIST_ID));
             const isWatched = Boolean(userItem?.watched);
             const year = item.releaseDate ? item.releaseDate.slice(0, 4) : '';
             const shortReason = buildShortReason(item);
@@ -437,22 +457,24 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                   </div>
 
                   <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-white/[0.06]">
-                    <button
-                      type="button"
-                      onClick={() => onToggleWantToWatch(item)}
-                      className={`min-h-[36px] px-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 transition-colors ${
-                        inWantToWatch
-                          ? 'bg-rose-600 text-white hover:bg-rose-500'
-                          : 'bg-[#1A1D26] text-zinc-300 hover:bg-[#232734] hover:text-white'
-                      }`}
-                    >
-                      {inWantToWatch ? (
-                        <BookmarkCheck className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
+                    {onToggleList && lists.length > 0 ? (
+                      <ListPickerMenu
+                        item={item}
+                        lists={lists}
+                        userItem={userItem}
+                        onToggleList={onToggleList}
+                        compact
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onToggleWantToWatch(item)}
+                        className="min-h-[36px] px-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 transition-colors bg-[#1A1D26] text-zinc-300 hover:bg-[#232734] hover:text-white"
+                      >
                         <Bookmark className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span className="truncate">{inWantToWatch ? 'Salvo' : 'Quero ver'}</span>
-                    </button>
+                        <span className="truncate">Adicionar à lista</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"

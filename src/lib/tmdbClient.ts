@@ -184,11 +184,11 @@ export async function fetchPersonDetail(personId: number): Promise<PersonDetail>
 export async function fetchSuggestions(params: {
   watchedItems: UserMediaItem[];
   excludeKeys: string[];
-  mediaTypeFilter: 'all' | 'movie' | 'tv';
+  mediaTypeFilter: 'movie' | 'tv';
   streamingIds: number[];
   onlyMyStreamings: boolean;
 }): Promise<SuggestionsResponse> {
-  const seeds = params.watchedItems.slice(0, 150).map((item) => ({
+  const seeds = params.watchedItems.map((item) => ({
     tmdbId: item.tmdbId,
     mediaType: item.mediaType,
     title: item.title,
@@ -204,7 +204,7 @@ export async function fetchSuggestions(params: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       seeds,
-      excludeKeys: params.excludeKeys.slice(0, 1500),
+      excludeKeys: params.excludeKeys,
       mediaTypeFilter: params.mediaTypeFilter,
       streamingIds: params.streamingIds,
       onlyMyStreamings: params.onlyMyStreamings,

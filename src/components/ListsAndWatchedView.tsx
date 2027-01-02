@@ -39,6 +39,7 @@ interface ListsAndWatchedViewProps {
   userStreamingIds: number[];
   onOpenDetail: (item: MediaItem) => void;
   onToggleWantToWatch: (item: MediaItem) => void;
+  onToggleList?: (item: MediaItem, listId: string) => Promise<void>;
   onToggleWatched: (item: MediaItem) => void;
   onCreateList: (name: string) => Promise<void>;
   onRenameList: (listId: string, name: string) => Promise<void>;
@@ -61,6 +62,7 @@ export const ListsAndWatchedView: React.FC<ListsAndWatchedViewProps> = ({
   userStreamingIds,
   onOpenDetail,
   onToggleWantToWatch,
+  onToggleList,
   onToggleWatched,
   onCreateList,
   onRenameList,
@@ -176,7 +178,7 @@ export const ListsAndWatchedView: React.FC<ListsAndWatchedViewProps> = ({
           <p className={embedded ? 'text-sm text-zinc-400' : 'text-xs text-zinc-400'}>
             {mode === 'watched'
               ? 'Histórico do que você já viu, com notas e duração.'
-              : 'Sua lista "Quero Assistir" entra no Match em Grupo.'}
+              : 'Escolha qualquer lista para usar no Match em Grupo.'}
           </p>
         </div>
 
@@ -417,9 +419,11 @@ export const ListsAndWatchedView: React.FC<ListsAndWatchedViewProps> = ({
               userItem={mediaMap.get(item.itemKey)}
               userStreamingIds={userStreamingIds}
               allProviders={providers}
+              lists={lists}
               variant={mode === 'watched' ? 'watched' : 'default'}
               onOpenDetail={onOpenDetail}
               onToggleWantToWatch={onToggleWantToWatch}
+              onToggleList={onToggleList}
               onToggleWatched={onToggleWatched}
             />
           ))}

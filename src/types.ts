@@ -86,6 +86,9 @@ export interface UserList {
   ownerId: string;
   name: string;
   isDefaultWantToWatch: boolean;
+  createdAt?: { seconds: number; nanoseconds: number } | null;
+  updatedAt?: { seconds: number; nanoseconds: number } | null;
+  lastAddedAt?: { seconds: number; nanoseconds: number } | null;
 }
 
 export interface UserMediaItem extends MediaItem {
@@ -124,6 +127,8 @@ export interface MatchSession {
   mediaTypeFilter: MediaTypeFilter;
   minRating: number;
   maxRuntime: number;
+  creatorListId?: string;
+  creatorListName?: string;
 }
 
 export interface MatchParticipant {
@@ -131,6 +136,8 @@ export interface MatchParticipant {
   displayName: string;
   photoURL?: string;
   streamingIds: number[];
+  selectedListId?: string;
+  selectedListName?: string;
 }
 
 export interface MatchCandidate extends MediaItem {

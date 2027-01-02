@@ -215,9 +215,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const rows: UserList[] = [];
         snap.forEach((d) => rows.push(d.data() as UserList));
         rows.sort((a, b) => {
-          if (a.isDefaultWantToWatch !== b.isDefaultWantToWatch) {
-            return a.isDefaultWantToWatch ? -1 : 1;
-          }
+          const aTime = a.lastAddedAt?.seconds || a.createdAt?.seconds || 0;
+          const bTime = b.lastAddedAt?.seconds || b.createdAt?.seconds || 0;
+          if (aTime !== bTime) return bTime - aTime;
+          if (a.isDefaultWantToWatch !== b.isDefaultWantToWatch) return a.isDefaultWantToWatch ? -1 : 1;
           return a.name.localeCompare(b.name, 'pt-BR');
         });
         setLists(rows);

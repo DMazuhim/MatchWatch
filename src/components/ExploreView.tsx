@@ -8,6 +8,7 @@ import type {
   GenreOption,
   MediaFilters,
   MediaItem,
+  UserList,
   UserMediaItem,
   WatchProvider,
 } from '../types';
@@ -49,6 +50,7 @@ interface ExploreViewProps {
   embedded?: boolean;
   uid?: string;
   mediaItems?: UserMediaItem[];
+  lists?: UserList[];
   genres: GenreOption[];
   providers: WatchProvider[];
   userStreamingIds: number[];
@@ -60,6 +62,7 @@ interface ExploreViewProps {
     options?: { initialTab?: 'seasons'; initialSeasonNumber?: number }
   ) => void;
   onToggleWantToWatch: (item: MediaItem) => void;
+  onToggleList?: (item: MediaItem, listId: string) => Promise<void>;
   onToggleWatched: (item: MediaItem) => void;
   onOpenStreamingSettings: () => void;
 }
@@ -68,6 +71,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   embedded = false,
   uid,
   mediaItems = [],
+  lists = [],
   genres,
   providers,
   userStreamingIds,
@@ -76,6 +80,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   tmdbConfigError,
   onOpenDetail,
   onToggleWantToWatch,
+  onToggleList,
   onToggleWatched,
   onOpenStreamingSettings,
 }) => {
@@ -117,9 +122,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         const collected: MediaItem[] = [];
         const seen = new Set<string>();
         let maxPages = 1;
-        const isSearching = Boolean(filters.query.trim());
 
-        while (currentPage <= (isSearching ? 1 : 3)) {
+        while (currentPage <= maxPages) {
           const res = await discoverMedia(filters, userStreamingIds, currentPage);
           maxPages = res.totalPages;
           for (const row of res.results) {
@@ -130,7 +134,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           const unwatchedCount = collected.filter(
             (row) => !mediaMap.get(row.itemKey)?.watched
           ).length;
-          if (isSearching || unwatchedCount >= 12 || currentPage >= maxPages) break;
+          if (unwatchedCount >= 15 || currentPage >= maxPages) break;
           currentPage += 1;
         }
 
@@ -300,8 +304,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 userItem={mediaMap.get(item.itemKey)}
                 userStreamingIds={userStreamingIds}
                 allProviders={providers}
+                lists={lists}
                 onOpenDetail={(media) => onOpenDetail(media)}
                 onToggleWantToWatch={onToggleWantToWatch}
+                onToggleList={onToggleList}
                 onToggleWatched={onToggleWatched}
               />
             ))}

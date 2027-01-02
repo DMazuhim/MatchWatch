@@ -2,16 +2,19 @@ import React from 'react';
 import { Bookmark, BookmarkCheck, Check, Eye, Film, Star, Tv } from 'lucide-react';
 import { formatRuntime, getTmdbImageUrl } from '../lib/tmdbClient';
 import { formatStarScore } from './StarRatingPicker';
-import type { MediaItem, UserMediaItem, WatchProvider } from '../types';
+import { ListPickerMenu } from './ListPickerMenu';
+import type { MediaItem, UserList, UserMediaItem, WatchProvider } from '../types';
 
 interface MediaCardProps {
   item: MediaItem;
   userItem?: UserMediaItem;
   userStreamingIds: number[];
   allProviders: WatchProvider[];
+  lists?: UserList[];
   variant?: 'default' | 'watched';
   onOpenDetail: (item: MediaItem) => void;
   onToggleWantToWatch: (item: MediaItem) => void;
+  onToggleList?: (item: MediaItem, listId: string) => Promise<void>;
   onToggleWatched: (item: MediaItem) => void;
 }
 
@@ -20,9 +23,11 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   userItem,
   userStreamingIds,
   allProviders,
+  lists = [],
   variant = 'default',
   onOpenDetail,
   onToggleWantToWatch,
+  onToggleList,
   onToggleWatched,
 }) => {
   const inWantToWatch = Boolean(userItem?.listIds.includes('quero_assistir'));
@@ -199,22 +204,23 @@ export const MediaCard: React.FC<MediaCardProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-white/[0.06]">
-            <button
-              type="button"
-              onClick={() => onToggleWantToWatch(item)}
-              className={`min-h-[38px] px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 border transition-colors whitespace-nowrap ${
-                inWantToWatch || inAnyList
-                  ? 'bg-[#1A1D26] border-rose-500/35 text-rose-300 hover:bg-[#232734]'
-                  : 'bg-[#151821] border-transparent text-zinc-300 hover:bg-[#1E222E] hover:text-white'
-              }`}
-            >
-              {inWantToWatch ? (
-                <BookmarkCheck className="w-3.5 h-3.5 shrink-0" />
-              ) : (
+            {onToggleList && lists.length > 0 ? (
+              <ListPickerMenu
+                item={item}
+                lists={lists}
+                userItem={userItem}
+                onToggleList={onToggleList}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => onToggleWantToWatch(item)}
+                className="min-h-[38px] px-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 border border-transparent bg-[#151821] text-zinc-300 hover:bg-[#1E222E] hover:text-white transition-colors whitespace-nowrap"
+              >
                 <Bookmark className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span className="truncate">{inWantToWatch ? 'Na lista' : 'Quero ver'}</span>
-            </button>
+                <span className="truncate">Adicionar à lista</span>
+              </button>
+            )}
 
             <button
               type="button"

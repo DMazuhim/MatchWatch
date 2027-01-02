@@ -295,7 +295,7 @@ const RecommendationCard: React.FC<{
                 ) : (
                   <Bookmark className="w-3.5 h-3.5 shrink-0" />
                 )}
-                <span>{inWantToWatch ? 'Na lista' : 'Quero assistir'}</span>
+                <span>{inWantToWatch ? 'Em uma lista' : 'Adicionar à lista'}</span>
               </button>
 
               <button

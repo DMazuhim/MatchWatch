@@ -349,13 +349,13 @@ export async function syncSharedWantToWatchDoc(
   uid: string,
   ownerName: string,
   media: MediaItem,
-  inWantToWatch: boolean,
+  listIds: string[],
   acceptedFriendUids: string[]
 ): Promise<void> {
   const sharedDocId = `${uid}_${media.itemKey}`;
   const ref = doc(db, 'sharedWantToWatch', sharedDocId);
   try {
-    if (!inWantToWatch) {
+    if (listIds.length === 0) {
       const snap = await getDoc(ref);
       if (snap.exists()) {
         await deleteDoc(ref);
@@ -372,6 +372,7 @@ export async function syncSharedWantToWatchDoc(
       await updateDoc(ref, {
         ownerName: cleanOwnerName,
         allowedViewerIds,
+        listIds,
         runtime: base.runtime,
         numberOfSeasons: base.numberOfSeasons,
         providerIds: base.providerIds,
@@ -384,6 +385,7 @@ export async function syncSharedWantToWatchDoc(
         ownerId: uid,
         ownerName: cleanOwnerName,
         allowedViewerIds,
+        listIds,
         ...base,
         updatedAt: serverTimestamp(),
       });
@@ -437,9 +439,17 @@ export async function toggleMediaInList(
       uid,
       ownerName,
       media,
-      nextListIds.length > 0,
+      nextListIds,
       acceptedFriendUids
     );
+    if (!existsInList) {
+      await updateDoc(doc(db, 'users', uid, 'lists', listId), {
+        lastAddedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }).catch(() => {
+        // The media item was saved, but a stale list document was removed.
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `users/${uid}/mediaItems/${media.itemKey}`);
   }
@@ -1033,6 +1043,7 @@ export async function syncAllSharedWantToWatch(
           b.update(docSnap.ref, {
             ownerName: cleanOwnerName,
             allowedViewerIds,
+            listIds: item.listIds || [],
             runtime: sanitized.runtime,
             numberOfSeasons: sanitized.numberOfSeasons,
             providerIds: sanitized.providerIds,
@@ -1051,6 +1062,7 @@ export async function syncAllSharedWantToWatch(
             ownerId: uid,
             ownerName: cleanOwnerName,
             allowedViewerIds,
+            listIds: item.listIds || [],
             ...sanitizeMediaFields(item),
             updatedAt: serverTimestamp(),
           })

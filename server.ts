@@ -470,6 +470,18 @@ interface NormalizedSeasonDetail {
   }>;
 }
 
+async function fetchOptionalTmdbData<T>(
+  endpoint: string,
+  params: Record<string, string | number | undefined>
+): Promise<T | undefined> {
+  try {
+    return await tmdbFetch<T>(endpoint, params);
+  } catch (error) {
+    console.error(`Failed to load supplemental TMDB data from ${endpoint}:`, error);
+    return undefined;
+  }
+}
+
 async function enrichMediaItem(tmdbId: number, mediaType: 'movie' | 'tv'): Promise<NormalizedMedia | null> {
   const itemKey = `${mediaType}_${tmdbId}`;
   const cached = getCached<NormalizedMedia>(`enriched:${itemKey}`);
@@ -541,7 +553,7 @@ async function enrichMediaItem(tmdbId: number, mediaType: 'movie' | 'tv'): Promi
 async function fetchFullMediaDetails(
   tmdbId: number,
   mediaType: 'movie' | 'tv'
-): Promise<NormalizedMediaFull | null> {
+): Promise<NormalizedMediaFull> {
   const itemKey = `${mediaType}_${tmdbId}`;
   const cached = getCached<NormalizedMediaFull>(`full:${itemKey}`);
   if (cached) return cached;
@@ -549,12 +561,32 @@ async function fetchFullMediaDetails(
   try {
     const detail = await tmdbFetch<TmdbDetailRaw>(`/${mediaType}/${tmdbId}`, {
       language: 'pt-BR',
-      include_video_language: 'pt,en,null',
-      append_to_response:
-        mediaType === 'tv'
-          ? 'watch/providers,aggregate_credits,videos'
-          : 'watch/providers,credits,videos',
     });
+    const [tvCredits, movieCredits, videos, watchProviders] = await Promise.all([
+      mediaType === 'tv'
+        ? fetchOptionalTmdbData<TmdbDetailRaw['aggregate_credits']>(
+            `/tv/${tmdbId}/aggregate_credits`,
+            { language: 'pt-BR' }
+          )
+        : Promise.resolve(undefined),
+      mediaType === 'movie'
+        ? fetchOptionalTmdbData<TmdbDetailRaw['credits']>(`/movie/${tmdbId}/credits`, {
+            language: 'pt-BR',
+          })
+        : Promise.resolve(undefined),
+      fetchOptionalTmdbData<TmdbDetailRaw['videos']>(`/${mediaType}/${tmdbId}/videos`, {
+        language: 'pt-BR',
+        include_video_language: 'pt,en,null',
+      }),
+      fetchOptionalTmdbData<TmdbDetailRaw['watch/providers']>(
+        `/${mediaType}/${tmdbId}/watch/providers`,
+        { watch_region: 'BR' }
+      ),
+    ]);
+    detail.aggregate_credits = tvCredits;
+    detail.credits = movieCredits;
+    detail.videos = videos;
+    detail['watch/providers'] = watchProviders;
 
     const br = detail['watch/providers']?.results?.BR;
     const rawProviders = [
@@ -787,8 +819,9 @@ async function fetchFullMediaDetails(
 
     setCached(`full:${itemKey}`, normalized, 1000 * 60 * 60);
     return normalized;
-  } catch {
-    return null;
+  } catch (error) {
+    console.error(`Failed to load TMDB details for ${mediaType}/${tmdbId}:`, error);
+    throw error;
   }
 }
 
@@ -1063,9 +1096,6 @@ async function createApiApp() {
         return res.status(400).json({ error: 'INVALID_PARAMS' });
       }
       const item = await fetchFullMediaDetails(tmdbId, mediaType);
-      if (!item) {
-        return res.status(404).json({ error: 'NOT_FOUND' });
-      }
       return res.json(item);
     } catch (err) {
       return res.status(500).json({ error: 'TMDB_ERROR', message: String(err) });

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
-  BookmarkCheck,
   Check,
   ChevronDown,
   ChevronUp,
@@ -14,17 +13,19 @@ import {
   X,
 } from 'lucide-react';
 import { fetchSuggestions, getTmdbImageUrl } from '../lib/tmdbClient';
-import { DEFAULT_LIST_ID } from '../lib/userActions';
+import { ListPickerMenu } from './ListPickerMenu';
 import type {
   MediaItem,
   SuggestionItem,
   SuggestionProfileSummary,
+  UserList,
   UserMediaItem,
 } from '../types';
 
 interface SuggestionsViewProps {
   embedded?: boolean;
   mediaItems: UserMediaItem[];
+  lists?: UserList[];
   mediaMap: Map<string, UserMediaItem>;
   userStreamingIds: number[];
   dismissedKeys?: string[];
@@ -32,6 +33,7 @@ interface SuggestionsViewProps {
   onOpenDetail: (item: MediaItem) => void;
   onOpenPerson: (personId: number, name: string, profilePath?: string) => void;
   onToggleWantToWatch: (item: MediaItem) => void;
+  onToggleList?: (item: MediaItem, listId: string) => Promise<void>;
   onToggleWatched: (item: MediaItem) => void;
   onGoToExplore: () => void;
 }
@@ -52,6 +54,7 @@ function buildShortReason(item: SuggestionItem): string {
 export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   embedded = false,
   mediaItems,
+  lists = [],
   mediaMap,
   userStreamingIds,
   dismissedKeys = [],
@@ -59,6 +62,7 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
   onOpenDetail,
   onOpenPerson,
   onToggleWantToWatch,
+  onToggleList,
   onToggleWatched,
   onGoToExplore,
 }) => {
@@ -373,7 +377,6 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
           {visibleItems.map((item) => {
             const posterUrl = getTmdbImageUrl(item.posterPath, 'w342');
             const userItem = mediaMap.get(item.itemKey);
-            const inWantToWatch = Boolean(userItem?.listIds.includes(DEFAULT_LIST_ID));
             const isWatched = Boolean(userItem?.watched);
             const year = item.releaseDate ? item.releaseDate.slice(0, 4) : '';
             const shortReason = buildShortReason(item);
@@ -454,22 +457,24 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
                   </div>
 
                   <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-white/[0.06]">
-                    <button
-                      type="button"
-                      onClick={() => onToggleWantToWatch(item)}
-                      className={`min-h-[36px] px-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 transition-colors ${
-                        inWantToWatch
-                          ? 'bg-rose-600 text-white hover:bg-rose-500'
-                          : 'bg-[#1A1D26] text-zinc-300 hover:bg-[#232734] hover:text-white'
-                      }`}
-                    >
-                      {inWantToWatch ? (
-                        <BookmarkCheck className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
+                    {onToggleList && lists.length > 0 ? (
+                      <ListPickerMenu
+                        item={item}
+                        lists={lists}
+                        userItem={userItem}
+                        onToggleList={onToggleList}
+                        compact
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onToggleWantToWatch(item)}
+                        className="min-h-[36px] px-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1 transition-colors bg-[#1A1D26] text-zinc-300 hover:bg-[#232734] hover:text-white"
+                      >
                         <Bookmark className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span className="truncate">{inWantToWatch ? 'Salvo' : 'Quero ver'}</span>
-                    </button>
+                        <span className="truncate">Adicionar à lista</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"

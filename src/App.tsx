@@ -730,6 +730,7 @@ const MainShell: React.FC = () => {
                 embedded
                 uid={profile.uid}
                 mediaItems={mediaItems}
+                lists={lists}
                 genres={genres}
                 providers={providers}
                 userStreamingIds={profile.streamingIds}
@@ -738,6 +739,7 @@ const MainShell: React.FC = () => {
                 tmdbConfigError={tmdbConfigError}
                 onOpenDetail={handleOpenDetail}
                 onToggleWantToWatch={handleToggleWantToWatch}
+                onToggleList={handleToggleListFromModal}
                 onToggleWatched={handleToggleWatched}
                 onOpenStreamingSettings={() => setActiveTab('profile')}
               />
@@ -745,6 +747,7 @@ const MainShell: React.FC = () => {
               <SuggestionsView
                 embedded
                 mediaItems={mediaItems}
+                lists={lists}
                 mediaMap={mediaMap}
                 userStreamingIds={profile.streamingIds}
                 dismissedKeys={profile.dismissedKeys || []}
@@ -752,6 +755,7 @@ const MainShell: React.FC = () => {
                 onOpenDetail={handleOpenDetail}
                 onOpenPerson={handleOpenPerson}
                 onToggleWantToWatch={handleToggleWantToWatch}
+                onToggleList={handleToggleListFromModal}
                 onToggleWatched={handleToggleWatched}
                 onGoToExplore={() => setExploreSubTab('discover')}
               />
@@ -810,6 +814,7 @@ const MainShell: React.FC = () => {
               userStreamingIds={profile.streamingIds}
               onOpenDetail={handleOpenDetail}
               onToggleWantToWatch={handleToggleWantToWatch}
+              onToggleList={handleToggleListFromModal}
               onToggleWatched={handleToggleWatched}
               onCreateList={(name) => createWatchlist(profile.uid, name).then(() => undefined)}
               onRenameList={(listId, name) => renameWatchlist(profile.uid, listId, name)}
@@ -827,6 +832,7 @@ const MainShell: React.FC = () => {
         {activeTab === 'match' && (
           <GroupMatchView
             profile={profile}
+            lists={lists}
             wantToWatchItems={wantToWatchItems}
             acceptedFriendProfiles={acceptedFriendProfiles}
             genres={genres}

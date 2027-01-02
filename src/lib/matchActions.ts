@@ -12,9 +12,10 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { createNotification } from './notifications';
-import { sanitizePhotoUrl } from './userActions';
+import { DEFAULT_LIST_ID, sanitizePhotoUrl } from './userActions';
 import type {
   MatchCandidate,
+  MatchParticipant,
   MediaItem,
   MediaTypeFilter,
   PublicProfile,
@@ -97,7 +98,9 @@ export function passesSessionFilter(
 export async function createGroupMatchSession(params: {
   currentUser: UserProfile;
   selectedFriends: PublicProfile[];
-  myWantToWatch: UserMediaItem[];
+  mySelectedList: UserMediaItem[];
+  selectedListId: string;
+  selectedListName: string;
   matchRule: 'all' | 'majority';
   mediaTypeFilter: MediaTypeFilter;
   minRating: number;
@@ -106,7 +109,9 @@ export async function createGroupMatchSession(params: {
   const {
     currentUser,
     selectedFriends,
-    myWantToWatch,
+    mySelectedList,
+    selectedListId,
+    selectedListName,
     matchRule,
     mediaTypeFilter,
     minRating,
@@ -150,7 +155,7 @@ export async function createGroupMatchSession(params: {
     }
   };
 
-  for (const item of myWantToWatch) {
+  for (const item of mySelectedList) {
     addCandidate(item, currentUser.uid, currentUser.displayName);
   }
 
@@ -185,6 +190,8 @@ export async function createGroupMatchSession(params: {
     mediaTypeFilter,
     minRating,
     maxRuntime,
+    creatorListId: selectedListId,
+    creatorListName: selectedListName.slice(0, 60),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -201,6 +208,8 @@ export async function createGroupMatchSession(params: {
     displayName: (currentUser.displayName || '').trim().slice(0, 80) || 'Cinéfilo',
     photoURL: sanitizePhotoUrl(currentUser.photoURL),
     streamingIds: sanitizeIntArray(currentUser.streamingIds, 25),
+    selectedListId,
+    selectedListName: selectedListName.slice(0, 60),
     joinedAt: serverTimestamp(),
   });
 
@@ -238,7 +247,9 @@ export async function createGroupMatchSession(params: {
 export async function joinSessionByCode(
   rawCode: string,
   currentUser: UserProfile,
-  myWantToWatch: UserMediaItem[]
+  mySelectedList: UserMediaItem[],
+  selectedListId: string,
+  selectedListName: string
 ): Promise<string> {
   const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (code.length < 6) {
@@ -299,6 +310,8 @@ export async function joinSessionByCode(
       displayName: (currentUser.displayName || '').trim().slice(0, 80) || 'Cinéfilo',
       photoURL: sanitizePhotoUrl(currentUser.photoURL),
       streamingIds: sanitizeIntArray(currentUser.streamingIds, 25),
+      selectedListId,
+      selectedListName: selectedListName.slice(0, 60),
       joinedAt: serverTimestamp(),
     });
     try {
@@ -329,12 +342,27 @@ export async function joinSessionByCode(
         displayName: (currentUser.displayName || '').trim().slice(0, 80) || 'Cinéfilo',
         photoURL: sanitizePhotoUrl(currentUser.photoURL),
         streamingIds: sanitizeIntArray(currentUser.streamingIds, 25),
+        selectedListId,
+        selectedListName: selectedListName.slice(0, 60),
         joinedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(partRef, {
+        selectedListId,
+        selectedListName: selectedListName.slice(0, 60),
+        updatedAt: serverTimestamp(),
       });
     }
   }
 
-  await syncSessionPool(sessionId, sessionData, currentUser, myWantToWatch);
+  await syncSessionPool(
+    sessionId,
+    sessionData,
+    currentUser,
+    mySelectedList,
+    selectedListId,
+    selectedListName
+  );
 
   return sessionId;
 }
@@ -361,6 +389,27 @@ export async function resetSessionFilters(sessionId: string): Promise<void> {
   }
 }
 
+export async function setParticipantMatchList(
+  sessionId: string,
+  uid: string,
+  listId: string,
+  listName: string
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'matchSessions', sessionId, 'participants', uid), {
+      selectedListId: listId,
+      selectedListName: listName.slice(0, 60),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `matchSessions/${sessionId}/participants/${uid}`
+    );
+  }
+}
+
 export async function syncSessionPool(
   sessionId: string,
   sessionData: {
@@ -370,7 +419,9 @@ export async function syncSessionPool(
     maxRuntime: number;
   },
   currentUser: UserProfile,
-  myWantToWatch: UserMediaItem[]
+  myWantToWatch: UserMediaItem[],
+  selectedListId?: string,
+  selectedListName?: string
 ): Promise<SyncPoolResult> {
   // Ensure participant metadata doc exists
   const partRef = doc(db, 'matchSessions', sessionId, 'participants', currentUser.uid);
@@ -382,7 +433,15 @@ export async function syncSessionPool(
         displayName: (currentUser.displayName || '').trim().slice(0, 80) || 'Cinéfilo',
         photoURL: sanitizePhotoUrl(currentUser.photoURL),
         streamingIds: sanitizeIntArray(currentUser.streamingIds, 25),
+        selectedListId,
+        selectedListName: selectedListName?.slice(0, 60),
         joinedAt: serverTimestamp(),
+      });
+    } else if (selectedListId) {
+      await updateDoc(partRef, {
+        selectedListId,
+        selectedListName: selectedListName?.slice(0, 60),
+        updatedAt: serverTimestamp(),
       });
     }
   } catch (err) {
@@ -436,6 +495,15 @@ export async function syncSessionPool(
   const participantSet = new Set(sessionData.participantIds);
   if (participantSet.size > 1) {
     try {
+      const participantSnap = await getDocs(
+        collection(db, 'matchSessions', sessionId, 'participants')
+      );
+      const selectedListByUid = new Map<string, string>();
+      participantSnap.forEach((d) => {
+        const part = d.data() as MatchParticipant;
+        if (part.selectedListId) selectedListByUid.set(d.id, part.selectedListId);
+      });
+
       const sharedSnap = await getDocs(
         query(
           collection(db, 'sharedWantToWatch'),
@@ -443,8 +511,15 @@ export async function syncSessionPool(
         )
       );
       sharedSnap.forEach((d) => {
-        const data = d.data() as MediaItem & { ownerId: string; ownerName: string };
+        const data = d.data() as MediaItem & {
+          ownerId: string;
+          ownerName: string;
+          listIds?: string[];
+        };
         if (data.ownerId !== currentUser.uid && participantSet.has(data.ownerId)) {
+          const friendListId = selectedListByUid.get(data.ownerId);
+          const itemListIds = Array.isArray(data.listIds) ? data.listIds : [DEFAULT_LIST_ID];
+          if (friendListId && !itemListIds.includes(friendListId)) return;
           friendSharedCount++;
           if (addDesired(data, data.ownerId, data.ownerName || 'Amigo')) {
             friendEligibleCount++;

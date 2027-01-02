@@ -8,6 +8,7 @@ import type {
   GenreOption,
   MediaFilters,
   MediaItem,
+  UserList,
   UserMediaItem,
   WatchProvider,
 } from '../types';
@@ -49,6 +50,7 @@ interface ExploreViewProps {
   embedded?: boolean;
   uid?: string;
   mediaItems?: UserMediaItem[];
+  lists?: UserList[];
   genres: GenreOption[];
   providers: WatchProvider[];
   userStreamingIds: number[];
@@ -60,6 +62,7 @@ interface ExploreViewProps {
     options?: { initialTab?: 'seasons'; initialSeasonNumber?: number }
   ) => void;
   onToggleWantToWatch: (item: MediaItem) => void;
+  onToggleList?: (item: MediaItem, listId: string) => Promise<void>;
   onToggleWatched: (item: MediaItem) => void;
   onOpenStreamingSettings: () => void;
 }
@@ -68,6 +71,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   embedded = false,
   uid,
   mediaItems = [],
+  lists = [],
   genres,
   providers,
   userStreamingIds,
@@ -76,6 +80,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   tmdbConfigError,
   onOpenDetail,
   onToggleWantToWatch,
+  onToggleList,
   onToggleWatched,
   onOpenStreamingSettings,
 }) => {
@@ -299,8 +304,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 userItem={mediaMap.get(item.itemKey)}
                 userStreamingIds={userStreamingIds}
                 allProviders={providers}
+                lists={lists}
                 onOpenDetail={(media) => onOpenDetail(media)}
                 onToggleWantToWatch={onToggleWantToWatch}
+                onToggleList={onToggleList}
                 onToggleWatched={onToggleWatched}
               />
             ))}

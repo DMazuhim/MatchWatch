@@ -1560,7 +1560,7 @@ async function createApiApp() {
       const rawSeeds = Array.isArray(req.body?.seeds) ? req.body.seeds : [];
       const excludeKeys = new Set<string>(
         Array.isArray(req.body?.excludeKeys)
-          ? req.body.excludeKeys.slice(0, 1500).map((k: unknown) => String(k || ''))
+          ? req.body.excludeKeys.map((k: unknown) => String(k || ''))
           : []
       );
       const mediaTypeFilter: 'all' | 'movie' | 'tv' =
@@ -1576,7 +1576,6 @@ async function createApiApp() {
       const onlyMyStreamings = Boolean(req.body?.onlyMyStreamings) && streamingIds.length > 0;
 
       const watched: WatchedSeedInput[] = rawSeeds
-        .slice(0, 200)
         .map((s: unknown) => {
           const obj = s && typeof s === 'object' ? (s as Record<string, unknown>) : {};
           const tmdbId = Math.trunc(Number(obj.tmdbId) || 0);
@@ -1598,7 +1597,11 @@ async function createApiApp() {
               : [],
           };
         })
-        .filter((s: WatchedSeedInput) => s.tmdbId > 0);
+        .filter(
+          (s: WatchedSeedInput) =>
+            s.tmdbId > 0 &&
+            (mediaTypeFilter === 'all' || s.mediaType === mediaTypeFilter)
+        );
 
       // Build user taste profile from watched history
       const genreWeightMap = new Map<number, { id: number; name: string; count: number; weight: number }>();

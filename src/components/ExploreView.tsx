@@ -117,9 +117,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         const collected: MediaItem[] = [];
         const seen = new Set<string>();
         let maxPages = 1;
-        const isSearching = Boolean(filters.query.trim());
 
-        while (currentPage <= (isSearching ? 1 : 3)) {
+        while (currentPage <= maxPages) {
           const res = await discoverMedia(filters, userStreamingIds, currentPage);
           maxPages = res.totalPages;
           for (const row of res.results) {
@@ -130,7 +129,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           const unwatchedCount = collected.filter(
             (row) => !mediaMap.get(row.itemKey)?.watched
           ).length;
-          if (isSearching || unwatchedCount >= 12 || currentPage >= maxPages) break;
+          if (unwatchedCount >= 15 || currentPage >= maxPages) break;
           currentPage += 1;
         }
 
